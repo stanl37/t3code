@@ -88,7 +88,9 @@ import {
 import { readLocalApi } from "~/localApi";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { confirmTerminalClose } from "~/lib/terminalCloseConfirm";
-import { useClientSettings } from "../hooks/useSettings";
+import { getClientSettings, useClientSettings } from "../hooks/useSettings";
+import { showCopiedOnSelectToast } from "../hooks/useCopyOnSelect";
+import { copyText, observeTerminalCopyOnSelect } from "../lib/copyOnSelect";
 import { getFileMetadataQueryAtom } from "../hooks/useFileMetadata";
 import { FileMetadataThreadContext } from "../hooks/FileMetadataThreadProvider";
 import { useLocalStorage } from "../hooks/useLocalStorage";
@@ -797,6 +799,10 @@ function TerminalSessionViewport({
 
     const setup = async (): Promise<(() => void) | null> => {
       const setupFont = terminalFontRef.current;
+      const copyOnSelect = observeTerminalCopyOnSelect(mount, () => {
+        const selected = getClientSettings().copyOnSelect ? readSelectionAction() : null;
+        if (selected) void copyText(selected.clipboardText).then(showCopiedOnSelectToast);
+      });
       const terminalOptions = withLiveVisibility(visibleRef, {
         host: webGhosttyHost,
         theme: terminalThemeFromApp(mount),
@@ -807,7 +813,7 @@ function TerminalSessionViewport({
         onReply: (data) =>
           void sendTerminalInput(data, readMessages()(msg("Terminal write failed")), "reply"),
         onResize: (cols, rows) => void resizeTerminal(cols, rows),
-        onSelectionChange: () => {},
+        onSelectionChange: copyOnSelect.selectionChanged,
         beforeKey: (event) => handleBeforeKey(event),
         onLinkActivate: (text, event) => handleLinkActivate(text, event),
         canActivateLink: (text) => canActivateTerminalLink(text),
@@ -821,9 +827,11 @@ function TerminalSessionViewport({
       });
       const terminal = await GhosttyTerminalSurface.create(mount, terminalOptions);
       if (cancelled) {
+        copyOnSelect.dispose();
         terminal.dispose();
         return null;
       }
+      setupCleanups.push(copyOnSelect.dispose);
       terminal.setVisible(visibleRef.current);
       // Re-read theme changes during WASM loading, before the observer was installed.
       terminal.setTheme(terminalThemeFromApp(mount));

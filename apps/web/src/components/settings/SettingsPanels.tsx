@@ -611,6 +611,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.toolCallVisibility !== DEFAULT_UNIFIED_SETTINGS.toolCallVisibility
       ? [gt`Tool calls in chat`]
       : []),
+    ...(settings.copyOnSelect !== DEFAULT_UNIFIED_SETTINGS.copyOnSelect
+      ? [gt`Copy on highlight`]
+      : []),
     ...(settings.openThreadsAtLastUserMessage !==
     DEFAULT_UNIFIED_SETTINGS.openThreadsAtLastUserMessage
       ? [gt`Open threads at your last message`]
@@ -751,6 +754,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sideThreadOpenTarget: DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget,
       fileLinkOpenTarget: DEFAULT_UNIFIED_SETTINGS.fileLinkOpenTarget,
       toolCallVisibility: DEFAULT_UNIFIED_SETTINGS.toolCallVisibility,
+      copyOnSelect: DEFAULT_UNIFIED_SETTINGS.copyOnSelect,
       openThreadsAtLastUserMessage: DEFAULT_UNIFIED_SETTINGS.openThreadsAtLastUserMessage,
       screenReaderAnnouncements: DEFAULT_UNIFIED_SETTINGS.screenReaderAnnouncements,
       screenReaderWindowTitle: DEFAULT_UNIFIED_SETTINGS.screenReaderWindowTitle,
@@ -1617,6 +1621,30 @@ export function ChatSettingsPanel() {
                 </SelectItem>
               </SelectPopup>
             </Select>
+          }
+        />
+      </SettingsSection>
+
+      <SettingsSection id="copying" title={gt`Copying`}>
+        <SettingsRow
+          {...setting("copy-on-select")}
+          description={gt`Copy text in chats and terminals as soon as you highlight it with the mouse.`}
+          resetAction={
+            settings.copyOnSelect !== DEFAULT_UNIFIED_SETTINGS.copyOnSelect ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset copy on highlight to default`}
+                onClick={() =>
+                  updateSettings({ copyOnSelect: DEFAULT_UNIFIED_SETTINGS.copyOnSelect })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.copyOnSelect}
+              onCheckedChange={(checked) => updateSettings({ copyOnSelect: Boolean(checked) })}
+              aria-label={gt`Copy on highlight`}
+            />
           }
         />
       </SettingsSection>

@@ -602,6 +602,12 @@ const SETTINGS_SEARCH_ITEMS = [
   },
 
   {
+    id: "copy-on-select",
+    title: msg("Copy on highlight"),
+    to: "/settings/chat",
+    searchTerms: [msg("clipboard select selection highlight text mouse chat terminal")],
+  },
+  {
     id: "open-threads-at-last-user-message",
     title: msg("Open threads at your last message"),
     to: "/settings/chat",
