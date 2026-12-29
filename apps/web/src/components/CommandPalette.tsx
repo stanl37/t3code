@@ -116,6 +116,7 @@ import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useActiveCopyReferenceTarget } from "../hooks/useActiveCopyReferenceTarget";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { copyActiveReference, resolveActiveReferenceCopyTarget } from "../lib/copyThreadReference";
+import { draftSendGroup } from "../lib/draftThreadGroup";
 import { moveDraftToProject } from "../lib/moveDraftToProject";
 import {
   queueWorkspaceFocusFromPalette,
@@ -1640,7 +1641,12 @@ function OpenCommandPaletteDialog(props: {
             activeDraftThread,
             activeThread: activeThread ?? undefined,
             defaultProjectRef,
-            handleNewThread: (ref) => handleNewThread(readNewThreadProjectRef(ref)),
+            handleNewThread: (ref) => {
+              const projectRef = readNewThreadProjectRef(ref);
+              const viewed = activeThread ?? activeDraftThread;
+              const group = draftSendGroup(viewed?.group ?? undefined, projectRef.environmentId);
+              return handleNewThread(projectRef, group && { group });
+            },
           });
         },
       });

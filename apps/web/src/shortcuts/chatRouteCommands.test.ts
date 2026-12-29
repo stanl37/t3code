@@ -1,15 +1,17 @@
-import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type { AnyRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import * as commandPalette from "../commandPaletteBus";
+import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import * as newThread from "../hooks/useHandleNewThread";
 import * as settings from "../hooks/useSettings";
 import * as storage from "../hooks/useLocalStorage";
 import * as threadActions from "../lib/chatThreadActions";
 import * as entities from "../state/entities";
 import * as projectsState from "../state/projects";
+import { makeThreadFixture } from "../test-fixtures";
 import { useUiStateStore } from "../uiStateStore";
 import * as Atom from "effect/reactivity/Atom";
 import type { Project } from "../types";
@@ -125,5 +127,57 @@ describe("new thread commands", () => {
       environmentId: "studio",
       projectId: "remote",
     });
+  });
+
+  const group = { id: "group-1", name: "Launch" };
+  it.each([
+    { name: "the open thread's group", open: "thread", group, groupsOn: true, joins: true },
+    { name: "the open draft's group", open: "draft", group, groupsOn: true, joins: true },
+    { name: "no group from an ungrouped thread", open: "thread", groupsOn: true, joins: false },
+    { name: "no group with groups off", open: "thread", group, groupsOn: false, joins: false },
+    { name: "no group from New", open: "thread", group, groupsOn: true, joins: false, new: true },
+  ])("starts a thread in $name", (scenario) => {
+    const projectRef = {
+      environmentId: EnvironmentId.make("local"),
+      projectId: ProjectId.make("active"),
+    };
+    const thread = makeThreadFixture({ ...projectRef, group: scenario.group ?? null });
+    using stack = new DisposableStack();
+    const previous = useComposerDraftStore.getState();
+    stack.defer(() => useComposerDraftStore.setState(previous, true));
+    const draftId = DraftId.make("draft-1");
+    previous.setLogicalProjectDraftThreadId("local:active", projectRef, draftId, {
+      threadId: ThreadId.make("draft-thread"),
+      group: scenario.group ?? null,
+    });
+    using _settings = vi.spyOn(settings, "getClientSettings").mockReturnValue({
+      ...DEFAULT_CLIENT_SETTINGS,
+      boringSidebarEnabled: true,
+    });
+    using _projects = vi.spyOn(entities, "readProjects").mockReturnValue([project("active")]);
+    using _shell = vi.spyOn(entities, "readThreadShell").mockReturnValue(thread);
+    using _shells = vi.spyOn(entities, "readThreadShells").mockReturnValue([thread]);
+    using _groups = vi
+      .spyOn(entities, "readEnvironmentThreadGroupsEnabled")
+      .mockReturnValue(scenario.groupsOn);
+    const handleNewThread = vi.fn(async () => {});
+    using _handler = vi
+      .spyOn(newThread, "createNewThreadHandler")
+      .mockReturnValue(handleNewThread as never);
+    using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
+    const params =
+      scenario.open === "draft" ? { draftId } : { environmentId: "local", threadId: thread.id };
+    const router = { state: { matches: [{ params }] } } as unknown as AnyRouter;
+    stack.defer(installChatRouteCommands(router));
+
+    register.mock.calls[0]![0][scenario.new ? "chat.new" : "chat.newLocal"]!({
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+    } as unknown as KeyboardEvent);
+
+    expect(handleNewThread).toHaveBeenCalledOnce();
+    const [openedIn, options] = handleNewThread.mock.calls[0] as unknown[];
+    expect(openedIn).toEqual(projectRef);
+    expect(options).toEqual(scenario.joins ? { group } : undefined);
   });
 });

@@ -23,6 +23,7 @@ import {
 import { createScratchProjectActions } from "../hooks/useScratchProject";
 import { getClientSettings } from "../hooks/useSettings";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
+import { draftSendGroup } from "../lib/draftThreadGroup";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import {
   pickableProjectGroups,
@@ -129,10 +130,10 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
     event.stopPropagation();
   };
 
-  const startNewLocal: CommandHandler = (event) => {
+  const startNewLocal = (event: KeyboardEvent, context = readThreadContext()) => {
     claim(event);
     // With no current or open project, such as when every project is archived, pick one.
-    void startNewThreadFromContext(readThreadContext()).then((started) => {
+    void startNewThreadFromContext(context).then((started) => {
       if (!started) openCommandPalette({ open: "new-thread-in" });
     });
   };
@@ -148,7 +149,18 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
 
   return registerCommands(
     {
-      "chat.newLocal": startNewLocal,
+      "chat.newLocal": (event) => {
+        const context = readThreadContext();
+        const viewed = context.activeThread ?? context.activeDraftThread;
+        startNewLocal(event, {
+          ...context,
+          handleNewThread: (ref) => {
+            const projectRef = readNewThreadProjectRef(ref);
+            const group = draftSendGroup(viewed?.group ?? undefined, projectRef.environmentId);
+            return handleNewThread(projectRef, group && { group });
+          },
+        });
+      },
       "chat.newWithoutProject": (event) => {
         const { activeThread, activeDraftThread } = readThreadContext();
         const environmentId = scratch.scratchEnvironmentId(
