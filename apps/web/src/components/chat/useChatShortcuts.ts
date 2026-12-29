@@ -119,7 +119,7 @@ interface ChatShortcutsInput {
   readonly enabled: boolean;
   /**
    * An embedded chat handles its pane's commands and composer popups. Split peers also
-   * handle stop, while the outer chat keeps window shortcuts.
+   * handle stop and their thread details, while the outer chat keeps window shortcuts.
    */
   readonly embedded?: boolean;
   readonly composerElement?: HTMLElement | null;
@@ -318,11 +318,16 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
   });
   const handleSideChatShortcut = useEffectEvent((event: KeyboardEvent, splitPeer: boolean) => {
     if (event.defaultPrevented || isCommandPaletteOpen(view)) return;
-    if (!isSideChatCommandTarget(event.target)) return;
+    const inDetails =
+      splitPeer &&
+      isElementOfAnyWindow(event.target) &&
+      event.target.closest('[data-workspace-area="details"]') !== null;
+    if (!inDetails && !isSideChatCommandTarget(event.target)) return;
     if (input.threadFindActive && event.key === "Escape") return;
     if (handleFindShortcut(event)) return;
     const ownsCommand = (candidate: KeybindingCommand) =>
-      SIDE_CHAT_OWN_COMMANDS.has(candidate) || (splitPeer && candidate === "thread.stop");
+      SIDE_CHAT_OWN_COMMANDS.has(candidate) ||
+      (splitPeer && (candidate === "thread.stop" || candidate === "threadPanel.toggle"));
     const command = resolveChatShortcutCommand(event, input.keybindings, input.scriptKeybindings, {
       matchCommand: (candidate) =>
         ownsCommand(candidate) || COMPOSER_SHORTCUT_COMMANDS.has(candidate),
@@ -331,6 +336,11 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     let run: ChatShortcutHandler | undefined;
     if (command && ownsCommand(command)) {
       if (command === "thread.stop" && deferEscapeStop(event, view.document)) return;
+      if (
+        command === "threadPanel.toggle" &&
+        view.document.querySelector(OPEN_LAYER_EXCEPT_THREAD_DETAILS)
+      )
+        return;
       run = input.commands[command];
     } else if (
       command &&

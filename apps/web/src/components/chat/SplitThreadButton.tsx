@@ -8,16 +8,19 @@ import { threadLinkMatcher } from "@t3tools/client-runtime/thread-link-picker";
 import { findPane, type SavedPane } from "@t3tools/client-runtime/state/saved-panes";
 import { splitCandidates, splitLayout } from "@t3tools/client-runtime/state/thread-split";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
-import { Columns2Icon, MessageSquareIcon, Rows2Icon } from "lucide-react";
+import { Columns2Icon, MessageSquareIcon, Rows2Icon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { usePaletteThreadShells, useProjects, useQuietThreadShell } from "../../state/entities";
 import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "../../state/environments";
 import { useThreadSearch } from "../../state/queries";
 import { textDirection } from "../../textDirection";
+import { buildThreadRouteParams } from "../../threadRoutes";
 import { useThreadPopoutStore } from "../../threadPopoutStore";
 import {
+  closeSplit,
   exitSplit,
   removePane,
   savePane,
@@ -34,7 +37,8 @@ import { PickerRowContent } from "../ui/picker-row-content";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
-import { SplitThread } from "./SplitThreadPanes";
+import { SubagentPaneHeader } from "./SideThreadPane";
+import { useSplitChat } from "./useSplitChat";
 
 export function SplitThreadButton({ main }: { main: ScopedThreadRef }) {
   const gt = useGT();
@@ -82,7 +86,12 @@ export function SplitThreadButton({ main }: { main: ScopedThreadRef }) {
           </div>
         ) : null}
         {peers.map((ref) => (
-          <SplitThread key={scopedThreadKey(ref)} main={main} threadRef={ref} onSelect={close} />
+          <SplitThreadItem
+            key={scopedThreadKey(ref)}
+            main={main}
+            threadRef={ref}
+            onSelect={close}
+          />
         ))}
         {canAdd ? (
           <SplitThreadPicker
@@ -119,6 +128,54 @@ export function SplitThreadButton({ main }: { main: ScopedThreadRef }) {
         ) : null}
       </PopoverPopup>
     </Popover>
+  );
+}
+
+/** Closes the main chat of a split, which hands its place to the next chat. */
+export function CloseMainSplitButton({ main }: { main: ScopedThreadRef }) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const [next] = splitLayout(useThreadSplit(main), main).visible;
+  if (!next) return null;
+  return (
+    <Button
+      variant="ghost-muted"
+      size="icon-xs"
+      aria-label={gt`Close`}
+      onClick={() => {
+        closeSplit(main, main);
+        void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(next) });
+      }}
+    >
+      <XIcon />
+    </Button>
+  );
+}
+
+/** A split chat in the picker, which also lists the ones that no longer fit. */
+function SplitThreadItem({
+  main,
+  threadRef,
+  onSelect,
+}: {
+  main: ScopedThreadRef;
+  threadRef: ScopedThreadRef;
+  onSelect: () => void;
+}) {
+  const { title, unavailable, open } = useSplitChat(threadRef);
+  return (
+    <SubagentPaneHeader
+      title={title}
+      onOpenInMainView={
+        unavailable
+          ? undefined
+          : () => {
+              onSelect();
+              open();
+            }
+      }
+      onClose={() => closeSplit(main, threadRef)}
+    />
   );
 }
 

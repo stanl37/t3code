@@ -17,7 +17,13 @@ import { PoppedOutThreadState } from "../ThreadPopoutHost";
 import { useOpenThreadFamily } from "../ThreadRouteView";
 import { BackgroundThreadContext } from "./backgroundThread";
 
-export function EmbeddedThread({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
+export function EmbeddedThread({
+  threadRef,
+  showDetails = false,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly showDetails?: boolean;
+}) {
   const gt = useGT();
   const navigate = useNavigate();
   const shell = useQuietThreadShell(threadRef);
@@ -38,6 +44,7 @@ export function EmbeddedThread({ threadRef }: { readonly threadRef: ScopedThread
     hostRef: threadRef,
     openToolDiff: openFull,
     runShellCommand: openFull,
+    showDetails,
   };
   // So does the side panel: a subagent or folder opened in it would stay out of sight here.
   const showPanel = useEffectEvent(openFull);

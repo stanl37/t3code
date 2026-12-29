@@ -203,6 +203,7 @@ const sideChatKeybindings: ResolvedKeybindingsConfig = [
   ctrl("m", "modelPicker.toggle", true),
   ctrl("x", "thread.stop", true),
   ctrl("c", "thread.copyReference", true),
+  ctrl("b", "threadPanel.toggle", true),
   // The default find and queue rules, with ctrl for mod so they match on every platform.
   ...compileResolvedKeybindingsConfig([
     { key: "ctrl+f", command: "chat.find", when: "!terminalFocus && !previewFocus" },
@@ -220,6 +221,7 @@ function SideChat(props: {
   findCloses?: string[];
   queued?: string[];
   copied?: string[];
+  details?: string[];
 }) {
   const [composerElement, setComposerElement] = useState<HTMLDivElement | null>(null);
   useChatShortcuts({
@@ -250,6 +252,7 @@ function SideChat(props: {
       "thread.stop": () => void props.stops.push("stop"),
       "thread.copyReference": () => void props.copied?.push("side"),
       "chat.find": () => void props.finds?.push("side"),
+      "threadPanel.toggle": () => void props.details?.push("side"),
       "thread.steerQueuedMessage": () => void props.queued?.push("side steer"),
       "thread.editQueuedMessage": () => void props.queued?.push("side edit"),
     },
@@ -291,6 +294,36 @@ it("runs a side chat's composer chords only from its composer, and never thread.
 
   expect(toggles).toEqual(["model"]);
   expect(stops).toEqual([]);
+});
+
+it("opens thread details from a split chat, its own details included, but not from a side chat", async () => {
+  const details: string[] = [];
+  const sideChat = <SideChat toggles={[]} stops={[]} details={details} />;
+  const toggle = "{Control>}{Shift>}B{/Shift}{/Control}";
+  await using screen = await render(<div data-thread-split-main>{sideChat}</div>, options);
+
+  await userEvent.click(screen.getByLabelText("Side chat composer"));
+  await userEvent.keyboard(toggle);
+  await userEvent.click(screen.getByLabelText("Main composer"));
+  await userEvent.keyboard(toggle);
+  expect(details).toEqual(["side"]);
+
+  await userEvent.click(screen.getByLabelText("Side chat timeline"));
+  const popup = document.createElement("div");
+  popup.dataset.slot = "popover-popup";
+  popup.dataset.open = "";
+  popup.dataset.workspaceArea = "details";
+  popup.tabIndex = -1;
+  document.body.append(popup);
+  popup.focus();
+  await userEvent.keyboard(toggle);
+  popup.remove();
+  expect(details).toEqual(["side", "side"]);
+
+  await screen.rerender(<main>{sideChat}</main>);
+  await userEvent.click(screen.getByLabelText("Side chat composer"));
+  await userEvent.keyboard(toggle);
+  expect(details).toEqual(["side", "side"]);
 });
 
 it("stops its own thread from a thread pop-out window", async () => {

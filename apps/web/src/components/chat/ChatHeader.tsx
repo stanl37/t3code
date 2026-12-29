@@ -1,6 +1,7 @@
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -23,6 +24,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
 import { isTrailingDoubleClick } from "../Sidebar.logic";
@@ -51,7 +53,8 @@ import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
-import { SplitThreadButton } from "./SplitThreadButton";
+import { CloseMainSplitButton, SplitThreadButton } from "./SplitThreadButton";
+import { ThreadPlaceCrumbs } from "./ThreadPlaceCrumbs";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -62,6 +65,10 @@ interface ChatHeaderProps {
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
   splitEnabled?: boolean;
+  /** The buttons of a split chat that is not the main one. */
+  splitActions?: ReactNode;
+  /** The group a draft starts its thread in. */
+  draftGroup?: ThreadGroup | undefined;
   activeProject: EnvironmentProject | null;
   /** Where the thread came from: its parent, the thread it was forked from or that launched it. */
   originTitle: string | null;
@@ -95,6 +102,8 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadLinkOrigin,
   isServerThread,
   splitEnabled,
+  splitActions,
+  draftGroup,
   activeProject,
   originTitle,
   originDescription,
@@ -315,6 +324,7 @@ export const ChatHeader = memo(function ChatHeader({
       />
       <MiddleTruncate
         data-slot="workspace-breadcrumb-text"
+        className="group-data-split/split-chat:@max-[25rem]/chat-header:sr-only"
         value={activeProjectName ?? ""}
         showTitle={false}
         variant="cap-aligned"
@@ -325,18 +335,19 @@ export const ChatHeader = memo(function ChatHeader({
     <div
       ref={breadcrumbContainerRef}
       className={cn(
-        "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
-        rightPanelOpen ? "pr-10" : "pr-24",
+        "@container/chat-header flex min-w-0 flex-1 items-center gap-2 sm:gap-3 group-data-split/split-chat:gap-0.5",
+        rightPanelOpen ? "pr-10" : "pr-24 group-data-[split-end=false]/split-chat:pr-0",
       )}
       onContextMenu={handleHeaderContextMenu}
     >
       <WorkspaceBreadcrumb
         ariaLabel={gt`Thread breadcrumb`}
-        className="flex-1 overflow-clip [overflow-clip-margin:2px]"
+        className="flex-1 overflow-clip [overflow-clip-margin:2px] group-data-split/split-chat:[&>ol]:gap-1.5"
       >
+        <ThreadPlaceCrumbs threadRef={activeThreadRef} draftGroup={draftGroup} />
         {activeProject ? (
           <>
-            <WorkspaceBreadcrumbItem className="shrink">
+            <WorkspaceBreadcrumbItem className="shrink group-data-split/split-chat:shrink-[3] group-data-split/split-chat:@max-[25rem]/chat-header:shrink-0">
               {onNewThreadInProject === undefined ? (
                 <SharedTooltipTrigger
                   render={
@@ -376,7 +387,7 @@ export const ChatHeader = memo(function ChatHeader({
         ) : null}
         {originTitle !== null ? (
           <>
-            <WorkspaceBreadcrumbItem>
+            <WorkspaceBreadcrumbItem className="group-data-split/split-chat:hidden">
               <SharedTooltipTrigger
                 render={
                   <button
@@ -404,12 +415,12 @@ export const ChatHeader = memo(function ChatHeader({
                 ) : null}
               </SharedTooltipTrigger>
             </WorkspaceBreadcrumbItem>
-            <WorkspaceBreadcrumbSeparator>
+            <WorkspaceBreadcrumbSeparator className="group-data-split/split-chat:hidden">
               <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
-        <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
+        <WorkspaceBreadcrumbItem current className="min-w-10 flex-auto">
           {renamingTitle !== null ? (
             <input
               autoFocus
@@ -489,8 +500,14 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
-      {splitEnabled ? <SplitThreadButton main={activeThreadRef} /> : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
+      {splitActions}
+      {splitEnabled ? (
+        <>
+          <SplitThreadButton main={activeThreadRef} />
+          <CloseMainSplitButton main={activeThreadRef} />
+        </>
+      ) : null}
     </div>
   );
 });

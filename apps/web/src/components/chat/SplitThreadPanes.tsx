@@ -1,20 +1,16 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { splitCapacity, splitLayout } from "@t3tools/client-runtime/state/thread-split";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { Columns2Icon, Rows2Icon } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 
 import { observeResize } from "../../lib/observeResize";
-import { useHiddenThreadKeys, useQuietThreadShell } from "../../state/entities";
-import { useEnvironmentConnected } from "../../state/environments";
-import { buildThreadRouteParams } from "../../threadRoutes";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { closeSplit, splitCapacityAtom, useThreadSplit } from "../../threadSplitStore";
+import { splitCapacityAtom, useThreadSplit } from "../../threadSplitStore";
 import { EmbeddedThread } from "./EmbeddedThread";
-import { SubagentPaneHeader } from "./SideThreadPane";
+import { SplitThreadHeader } from "./SplitThreadHeader";
+import { useSplitChat } from "./useSplitChat";
 
 // Only the main chat row measures the space left by the sidebar and right panel.
 function observeSplitSize(row: HTMLDivElement) {
@@ -35,21 +31,41 @@ function observeSplitSize(row: HTMLDivElement) {
 
 export function SplitThreadPanes({
   main,
+  header,
+  rightPanelOpen,
   children,
 }: {
   main: ScopedThreadRef | null;
+  /** The main chat's title bar. Every split chat has its own, so each reaches the window's top. */
+  header: ReactNode;
+  rightPanelOpen: boolean;
   children: ReactNode;
 }) {
   const gt = useGT();
   const split = useThreadSplit(main);
   const layout = main ? splitLayout(split, main) : null;
+  const count = layout?.visible.length ?? 0;
+  // The chat at the top left clears the sidebar button, and the one at the top right the panel ones.
+  const place = (position: number) => ({
+    start: position === 0,
+    end: position === (layout?.stacked ? 0 : count),
+  });
+  const mainPlace = place(layout?.before ?? 0);
   return (
     <div
       ref={main ? observeSplitSize : undefined}
       data-thread-split-main={main ? scopedThreadKey(main) : undefined}
       className={`group/split relative flex min-h-0 min-w-0 flex-1 ${layout?.stacked ? "flex-col" : ""}`}
     >
-      {children}
+      <div
+        data-split={count ? "" : undefined}
+        data-split-start={mainPlace.start}
+        data-split-end={mainPlace.end}
+        className="group/split-chat flex min-h-0 min-w-0 flex-1 flex-col"
+      >
+        {header}
+        {children}
+      </div>
       {main &&
         layout?.visible.map((ref, index) => (
           <SplitThread
@@ -58,6 +74,8 @@ export function SplitThreadPanes({
             threadRef={ref}
             stacked={layout.stacked}
             before={index < layout.before}
+            {...place(index < layout.before ? index : index + 1)}
+            rightPanelOpen={rightPanelOpen}
           />
         ))}
       {layout?.canAdd ? (
@@ -87,48 +105,33 @@ export function SplitThreadPanes({
   );
 }
 
-export function SplitThread({
+function SplitThread({
   main,
   threadRef,
   stacked,
   before,
-  onSelect,
+  ...place
 }: {
   main: ScopedThreadRef;
   threadRef: ScopedThreadRef;
-  stacked?: boolean;
+  stacked: boolean;
   /** This chat sits before the main one, which comes first in the DOM. */
-  before?: boolean;
-  /** In the picker only the header is shown, including for panes that no longer fit. */
-  onSelect?: () => void;
+  before: boolean;
+  start: boolean;
+  end: boolean;
+  rightPanelOpen: boolean;
 }) {
-  const gt = useGT();
-  const navigate = useNavigate();
-  const shell = useQuietThreadShell(threadRef);
-  const hidden = useHiddenThreadKeys().has(threadKey(threadRef));
-  const connected = useEnvironmentConnected(threadRef.environmentId);
-  const unavailable = hidden || !connected || shell?.archivedAt != null || shell?.deletedAt != null;
-  const title = unavailable ? gt`Thread unavailable` : shell?.title || gt`Untitled thread`;
-  const open = () => {
-    onSelect?.();
-    void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(threadRef) });
-  };
-  const header = (
-    <SubagentPaneHeader
-      title={title}
-      onOpenInMainView={unavailable ? undefined : open}
-      onClose={() => closeSplit(main, threadRef)}
-    />
-  );
-  if (onSelect) return header;
+  const chat = useSplitChat(threadRef);
   return (
     <section
       data-side-chat-pane
-      aria-label={title}
-      className={`relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-border ${before ? `-order-1 ${stacked ? "border-b" : "border-r"}` : stacked ? "border-t" : "border-l"}`}
+      aria-label={chat.title}
+      data-split=""
+      data-split-end={place.end && !place.rightPanelOpen}
+      className={`group/split-chat relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-border ${before ? `-order-1 ${stacked ? "border-b" : "border-r"}` : stacked ? "border-t" : "border-l"}`}
     >
-      {header}
-      {unavailable ? null : <EmbeddedThread threadRef={threadRef} />}
+      <SplitThreadHeader main={main} threadRef={threadRef} chat={chat} {...place} />
+      {chat.unavailable ? null : <EmbeddedThread threadRef={threadRef} showDetails />}
     </section>
   );
 }

@@ -290,9 +290,15 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
         activeThreadRef,
         "inline",
       );
-      if (!open) requestWorkspaceFocus({ area: "details" }, view.document);
-      else if (view.document.activeElement?.closest('[data-workspace-area="details"]'))
-        requestWorkspaceContentFocus(view.document);
+      const details = view.document.activeElement?.closest('[data-workspace-area="details"]');
+      // Focus requests name an area, which in a split chat would find the main chat's.
+      if (embedded)
+        details
+          ?.closest("[data-side-chat-pane]")
+          ?.querySelector<HTMLElement>('[data-testid="composer-editor"]')
+          ?.focus();
+      else if (!open) requestWorkspaceFocus({ area: "details" }, view.document);
+      else if (details) requestWorkspaceContentFocus(view.document);
     }
     store.toggleThreadPanel(activeThreadRef, threadPanelPresentation);
   };

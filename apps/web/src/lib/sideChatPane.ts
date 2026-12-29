@@ -32,6 +32,8 @@ export interface SideChatParentPanel {
   readonly hostRef: ScopedThreadRef;
   readonly openToolDiff: (target: ToolCallDiffTarget) => void;
   readonly runShellCommand: (command: string) => void;
+  /** A split chat shows its own thread details; a side chat leaves them to its parent. */
+  readonly showDetails?: boolean;
 }
 
 /**

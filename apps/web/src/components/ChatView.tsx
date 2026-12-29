@@ -639,6 +639,7 @@ export default function ChatView(props: ChatViewProps) {
     embedded: parentPanel,
   } = props;
   const embedded = parentPanel !== undefined;
+  const showsDetails = !embedded || parentPanel.showDetails === true;
   const view = useOwnerWindow();
   // A thread pop-out draws the whole workspace in its own window. It is pinned to its thread:
   // only the main window's chat follows the app's route and takes app-wide actions.
@@ -2378,7 +2379,7 @@ export default function ChatView(props: ChatViewProps) {
       ? activePreviewMiniPlayer
       : null;
   const canvasPreview = useThreadPreviewCanvasSource(activeThreadRef, shownPreviewMiniPlayer);
-  const detailsCardThread = embedded ? null : activeThreadRef;
+  const detailsCardThread = showsDetails ? activeThreadRef : null;
   const threadPanelInlineOpen = useRightPanelStore((state) =>
     selectThreadPanelOpen(state.threadPanelVisibilityByThreadKey, detailsCardThread, "inline"),
   );
@@ -4187,7 +4188,7 @@ export default function ChatView(props: ChatViewProps) {
     projectId: detailsProjectId,
     worktreePath: detailsWorktreePath,
   } = activeThread;
-  const detailsTaskList = embedded ? null : findLatestTaskList(serverProjection);
+  const detailsTaskList = showsDetails ? findLatestTaskList(serverProjection) : null;
 
   const splitMain =
     isServerThread && !embedded && !poppedOut && isListedThreadLineage(activeThread.lineage)
@@ -4217,60 +4218,73 @@ export default function ChatView(props: ChatViewProps) {
         inert={rightPanelMaximized}
         onMouseUp={preventMiddleClickPasteOutsideEditable}
       >
-        {embedded ? null : (
-          <header
-            ref={threadPanelPopoverAnchorRef}
-            data-chat-header
-            className={cn(
-              "relative bg-background [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
-              isElectron
-                ? cn(
-                    "drag-region flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center px-3 sm:px-5",
-                    reserveTitleBarControlInset &&
-                      !inlineRightPanelOwnsTitleBar &&
-                      "wco:pr-(--workspace-native-controls-inset)",
-                  )
-                : "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
-              COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
-            )}
-          >
-            {isElectron && rightPanelControlsAtRoot ? (
-              <span
-                aria-hidden
-                className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
-              />
-            ) : null}
-            {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
-            {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
-            <ChatHeader
-              splitEnabled={splitMain !== null}
-              activeThreadEnvironmentId={activeThread.environmentId}
-              activeThreadId={activeThread.id}
-              isServerThread={isServerThread}
-              activeThreadTitle={activeThread.title}
-              activeThreadLinkOrigin={
-                activeThreadShell?.linkOrigin == null
-                  ? null
-                  : (originEnvironmentLabel ?? activeThreadShell.linkOrigin.label)
-              }
-              activeProject={activeProject ?? null}
-              originTitle={originLink?.title ?? null}
-              originDescription={originLink?.description ?? null}
-              onOpenOrigin={openOriginStable}
-              originThreadEnvironmentId={originRef?.environmentId}
-              originThreadId={originRef?.threadId}
-              rightPanelOpen={inlineRightPanelOwnsTitleBar}
-              // A pop-out is pinned to its thread, so its project is a label there.
-              {...(poppedOut ? {} : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
-              {...(activeDraftLogicalProjectKey
-                ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
-                : {})}
-              {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
-            />
-          </header>
-        )}
-
-        <SplitThreadPanes main={splitMain}>
+        <SplitThreadPanes
+          main={splitMain}
+          rightPanelOpen={inlineRightPanelOwnsTitleBar}
+          header={
+            embedded ? (
+              <section ref={threadPanelPopoverAnchorRef} />
+            ) : (
+              <header
+                ref={threadPanelPopoverAnchorRef}
+                data-chat-header
+                className={cn(
+                  "relative bg-background [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
+                  isElectron
+                    ? cn(
+                        "drag-region flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center px-3 sm:px-5",
+                        reserveTitleBarControlInset &&
+                          !inlineRightPanelOwnsTitleBar &&
+                          "wco:pr-(--workspace-native-controls-inset)",
+                      )
+                    : "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
+                  "group-data-split/split-chat:px-3",
+                  COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+                  "group-data-[split-start=false]/split-chat:pl-3!",
+                )}
+              >
+                {isElectron && rightPanelControlsAtRoot ? (
+                  <span
+                    aria-hidden
+                    className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
+                  />
+                ) : null}
+                {!rightPanelControlsAtRoot && !rightPanelControlsInPanel
+                  ? panelLayoutControls
+                  : null}
+                {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
+                <ChatHeader
+                  splitEnabled={splitMain !== null}
+                  draftGroup={draftThread?.group}
+                  activeThreadEnvironmentId={activeThread.environmentId}
+                  activeThreadId={activeThread.id}
+                  isServerThread={isServerThread}
+                  activeThreadTitle={activeThread.title}
+                  activeThreadLinkOrigin={
+                    activeThreadShell?.linkOrigin == null
+                      ? null
+                      : (originEnvironmentLabel ?? activeThreadShell.linkOrigin.label)
+                  }
+                  activeProject={activeProject ?? null}
+                  originTitle={originLink?.title ?? null}
+                  originDescription={originLink?.description ?? null}
+                  onOpenOrigin={openOriginStable}
+                  originThreadEnvironmentId={originRef?.environmentId}
+                  originThreadId={originRef?.threadId}
+                  rightPanelOpen={inlineRightPanelOwnsTitleBar}
+                  // A pop-out is pinned to its thread, so its project is a label there.
+                  {...(poppedOut
+                    ? {}
+                    : { onNewThreadInProject: handleNewThreadInActiveProjectStable })}
+                  {...(activeDraftLogicalProjectKey
+                    ? { onOpenProjectSettings: handleOpenDraftProjectSettingsStable }
+                    : {})}
+                  {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
+                />
+              </header>
+            )
+          }
+        >
           <ThreadFindCanvas
             findOptions={{
               skills: timelineSkills,
@@ -4821,7 +4835,7 @@ export default function ChatView(props: ChatViewProps) {
               />
             ) : null}
 
-            {embedded ? null : (
+            {showsDetails ? (
               <>
                 <BranchRestoreConfirmHost
                   threadKey={activeThreadKey}
@@ -4911,7 +4925,7 @@ export default function ChatView(props: ChatViewProps) {
                   onPrepared={handlePreparedPullRequestThreadStable}
                 />
               </>
-            )}
+            ) : null}
           </ThreadFindCanvas>
         </SplitThreadPanes>
 

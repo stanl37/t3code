@@ -1,4 +1,5 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -25,6 +26,9 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
   }),
 }));
 
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { serverEnvironment } from "../../state/server";
+import { removePane, savePane } from "../../threadSplitStore";
 import { render } from "../../../test/render";
 import { ChatHeader } from "./ChatHeader";
 
@@ -118,4 +122,32 @@ it("does not open the current thread's menu when the parent is right-clicked", a
     .getByRole("button", { name: "Thread actions for Child thread" })
     .click({ button: "right" });
   expect(openMenu).toHaveBeenLastCalledWith("thread");
+});
+
+it("puts the group and the saved pane ahead of the chat's name", async () => {
+  const environmentId = EnvironmentId.make("environment");
+  const threadRef = scopeThreadRef(environmentId, ThreadId.make("thread"));
+  using _groups = vi
+    .spyOn(serverEnvironment, "threadGroupsEnabledAtom")
+    .mockReturnValue(Atom.make(true));
+  const paneId = savePane(threadRef, [threadRef], "Launch work");
+  await using _screen = await render(
+    <ChatHeader
+      activeThreadEnvironmentId={environmentId}
+      activeThreadId={threadRef.threadId}
+      activeThreadTitle="Fix login"
+      isServerThread
+      activeProject={null}
+      draftGroup={{ id: "evals", name: "Evals" }}
+      originTitle={null}
+      originDescription={null}
+      onOpenOrigin={() => {}}
+      rightPanelOpen={false}
+    />,
+  );
+  const path = () =>
+    [...document.querySelectorAll("nav li:not([aria-hidden])")].map((item) => item.textContent);
+  expect(path()).toEqual(["Evals", "Launch work", "Fix login"]);
+  removePane(paneId);
+  await vi.waitFor(() => expect(path()).toEqual(["Evals", "Fix login"]));
 });
