@@ -5304,6 +5304,13 @@ function webSearchResultsFromClaudeOutput(
   output: ClaudeNativeToolOutput,
 ): ReadonlyArray<OrchestrationV2WebSearchResult> {
   const value = claudeNativeToolOutputValue(output);
+  // No later frame reports the result of a web call Claude moved aside for a steer.
+  if (
+    output.type === "structured_tool_use_result" &&
+    field(output.value, "detachedToolCall") === true
+  ) {
+    return [{ snippet: "Moved to the background. Claude reads the result when it arrives." }];
+  }
   if (!isClaudeWebSearchOutput(value)) {
     return [];
   }
@@ -5998,6 +6005,10 @@ function claudeResumeRestoresModelLedger(version: string | undefined): boolean {
 // Earlier versions drop a reply that holds only thinking when loading a session.
 const CLAUDE_RESUMES_AT_THINKING_VERSION = "2.1.326";
 
+// A person's "now" message moves running work to the background from 2.1.287 on, but could still
+// stop a subagent before this version.
+const CLAUDE_STEERS_NOW_VERSION = "2.1.347";
+
 /** The version a gateway sent in place of the session's own, when the session itself meets the requirement. */
 function claudeRewrittenVersion(
   message: SDKResultMessage,
@@ -6414,6 +6425,8 @@ interface ActiveClaudeTurnContext {
       /** The orchestrator requeues this steer if it stays unread, so nobody is asked to resend it. */
       readonly requeuedIfUnread: boolean;
       readonly direct: boolean;
+      /** Sent with "now" priority, so Claude moves running work aside itself. */
+      readonly now: boolean;
       readonly liveQuery: ClaudeLiveQueryContext;
       readonly pdfReservation: Effect.Success<ReturnType<typeof reserveClaudePdfBudget>>;
       readonly appContextOffered: ReadonlyMap<string, string> | undefined;
@@ -11744,14 +11757,34 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           return false;
         };
 
+        // "now" cuts off compaction and open approvals or questions, and starts the calls that
+        // wait behind a running one in its batch. Parallel subagents have all started already.
+        const canSteerNow = (context: ActiveClaudeTurnContext, live: ClaudeLiveQueryContext) => {
+          if (
+            live.claudeCodeVersion === undefined ||
+            compareSemverVersions(live.claudeCodeVersion, CLAUDE_STEERS_NOW_VERSION) < 0 ||
+            context.compaction?.status === "running" ||
+            Ref.getUnsafe(pendingRuntimeRequests).size > 0
+          ) {
+            return false;
+          }
+          const batches = new Set<string>();
+          for (const [toolUseId, batch] of context.unresolvedToolUseBatches) {
+            if (batches.has(batch) && !context.subagentsByToolUseId.has(toolUseId)) return false;
+            batches.add(batch);
+          }
+          return true;
+        };
+
         // Share each delayed move across unread steers. A false reply can mean the CLI
         // has shown the tool call but has not registered its background task yet.
         const scheduleSteerBackgroundMoves = Effect.fnUntraced(function* (
           context: ActiveClaudeTurnContext,
           live: ClaudeLiveQueryContext,
         ) {
-          if (context.pendingSteers.size === 0) return;
-          const direct = Array.from(context.pendingSteers.values()).some((steer) => steer.direct);
+          const steers = Array.from(context.pendingSteers.values()).filter((steer) => !steer.now);
+          if (steers.length === 0) return;
+          const direct = steers.some((steer) => steer.direct);
           const schedule = Effect.fnUntraced(function* (
             toolUseId: string,
             startedAt: DateTime.Utc,
@@ -15569,8 +15602,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               liveQuery.promptEchoMode === "unknown" ||
               liveQuery.promptEchoMode === "acknowledged"
             ) {
+              // A "now" steer can abort the turn before any reply frame could echo.
               liveQuery.promptEchoMode =
-                message.type !== "result" && context.gatedFramesBeforeEcho === 0
+                (message.type !== "result" || isClaudeActiveSteeringAbortResult(message)) &&
+                context.gatedFramesBeforeEcho === 0
                   ? "early"
                   : "result_only";
             }
@@ -18067,7 +18102,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             const prompt = yield* makeClaudeUserMessageWithAttachments({
               text: promptText,
               attachments: turnInput.message.attachments,
-              // "now" can interrupt a reply or a tool that cannot move to the background.
               priority: "next",
               uuid: steerUuid,
               attachmentsDir,
@@ -18079,7 +18113,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             );
             // Claude holds slash-prefixed prompts for a separate turn even at "next" priority.
             // A second slash in the first word identifies a path, so send it literally.
-            const steerMessage: SDKUserMessage = /^\/[^\s/]*\//u.test(promptText)
+            const startsWithPath = /^\/[^\s/]*\//u.test(promptText);
+            const steerMessage: SDKUserMessage = startsWithPath
               ? { ...prompt, client_composed: true }
               : prompt;
             // Notes this turn's prompt or an earlier steer already carried are not sent again.
@@ -18109,6 +18144,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             }
             const messageId = turnInput.message.messageId;
             const requeuedIfUnread = turnInput.requeuedIfUnread === true;
+            const direct =
+              turnInput.message.scheduledTaskId === undefined &&
+              turnInput.message.createdBy === "user" &&
+              (turnInput.message.creationSource === "web" ||
+                turnInput.message.creationSource === "mobile");
             // The turn can end while the message is prepared or the selection changes, and Claude
             // would run a steer sent after that as a turn nobody asked for. Check, register and send
             // in one scheduler step, so an ending turn never settles a steer Claude did not get.
@@ -18126,17 +18166,19 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                   providerTurnId: turnInput.providerTurnId,
                 });
               }
+              // A slash command would end the running work instead of steering it.
+              const now =
+                direct &&
+                (startsWithPath || !promptText.startsWith("/")) &&
+                canSteerNow(currentTurn, existing);
               // Register before offering: Claude can start the steer and end the turn before offer returns.
               currentTurn.steerUuids.add(steerUuid);
               currentTurn.pendingSteers.set(steerUuid, {
                 messageId,
                 text: turnInput.message.text,
                 requeuedIfUnread,
-                direct:
-                  turnInput.message.scheduledTaskId === undefined &&
-                  turnInput.message.createdBy === "user" &&
-                  (turnInput.message.creationSource === "web" ||
-                    turnInput.message.creationSource === "mobile"),
+                direct,
+                now,
                 liveQuery: existing,
                 pdfReservation,
                 appContextOffered,
@@ -18148,7 +18190,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 return next;
               });
               yield* emitSteerStatus(currentTurn, messageId, "pending");
-              yield* existing.query.offer(userMessage, commitOffer);
+              // Without the human origin, Claude waits for a running command, then cuts the turn off.
+              yield* existing.query.offer(
+                now ? { ...userMessage, priority: "now", origin: { kind: "human" } } : userMessage,
+                commitOffer,
+              );
             }).pipe(Effect.provideService(Scheduler.MaxOpsBeforeYield, Number.POSITIVE_INFINITY));
             yield* Effect.uninterruptibleMask((restore) =>
               restore(send).pipe(Effect.tap(() => Effect.sync(commitOffer))),

@@ -4592,6 +4592,149 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect.each([
+    { when: "a command runs", priority: "now" },
+    { when: "subagents run in parallel", calls: ["Task", "Task"], priority: "now" },
+    { when: "the message starts with a path", text: "/tmp/a.log is the file", priority: "now" },
+    { when: "a later call waits", calls: ["Bash", "Read"], priority: "next" },
+    { when: "Claude compacts", compacting: true, priority: "next" },
+    { when: "an approval is open", approval: true, priority: "next" },
+    { when: "the message is a slash command", text: "/usage", priority: "next" },
+    { when: "the server wrote it", creationSource: "server", priority: "next" },
+    { when: "a schedule wrote it", scheduledTaskId: "scheduled-task:now", priority: "next" },
+    { when: "the CLI can stop a subagent", version: "2.1.346", priority: "next" },
+  ] as ReadonlyArray<{
+    readonly when: string;
+    readonly calls?: ReadonlyArray<"Bash" | "Read" | "Task">;
+    readonly text?: string;
+    readonly compacting?: boolean;
+    readonly approval?: boolean;
+    readonly creationSource?: "server";
+    readonly scheduledTaskId?: string;
+    readonly version?: string;
+    readonly priority: "now" | "next";
+  }>)("steers at $priority priority when $when", (row) =>
+    Effect.gen(function* () {
+      const moves: Array<string> = [];
+      const h = yield* makeClaudeHarness({
+        query: { onBackgroundTasks: (id) => Effect.sync(() => (moves.push(id), true)) },
+      });
+      const turn = yield* h.startTurn("Run the slow build.");
+      yield* h.claude.emitAndWait(F.init({ claude_code_version: row.version ?? "2.1.347" }));
+      const calls = row.calls ?? ["Bash"];
+      for (const [index, name] of calls.entries()) {
+        yield* h.claude.emitAndWait(
+          F.assistantToolUse(
+            {
+              id: `toolu-${index}`,
+              name,
+              input:
+                name === "Task"
+                  ? { description: "Look", prompt: "Look.", subagent_type: "general-purpose" }
+                  : name === "Bash"
+                    ? { command: "sleep 60" }
+                    : { file_path: "result.txt" },
+            },
+            { messageId: "msg-batch", userMessageUuids: [h.claude.promptUuid(0)] },
+          ),
+        );
+        if (name === "Task") {
+          yield* h.claude.emitAndWait(
+            F.taskStarted({
+              taskId: `task-${index}`,
+              toolUseId: `toolu-${index}`,
+              taskType: "local_agent",
+              isBackgrounded: false,
+            }),
+          );
+        }
+      }
+      if (row.compacting) yield* h.claude.emitAndWait(F.status("compacting"));
+      if (row.approval) {
+        yield* h.claude
+          .requestToolPermission({ toolName: "Bash", toolInput: { command: "sleep 60" } })
+          .pipe(Effect.forkScoped);
+        yield* h.harness.awaitRequest();
+      }
+      yield* h.steerTurn(turn, row.text ?? "Use the staging host.", {
+        ...(row.creationSource === undefined ? {} : { creationSource: row.creationSource }),
+        ...(row.scheduledTaskId === undefined
+          ? {}
+          : { scheduledTaskId: ScheduledTaskId.make(row.scheduledTaskId) }),
+      });
+      const steer = h.claude.offers()[1];
+      assert.equal(steer?.priority, row.priority);
+      assert.deepEqual(steer?.origin, row.priority === "now" ? { kind: "human" } : undefined);
+      yield* TestClock.adjust("5 seconds");
+      if (row.priority === "now") assert.deepEqual(moves, []);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("answers a steer that aborted the turn before Claude's first frame", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const turn = yield* h.startTurn("Write a story.");
+      yield* h.claude.emitAndWait(F.init({ claude_code_version: "2.1.347" }));
+      yield* h.steerTurn(turn, "Make it a poem.");
+      const [prompt, steer] = [h.claude.promptUuid(0), h.claude.promptUuid(1)];
+      yield* h.claude.emitAll([
+        F.result({
+          subtype: "error_during_execution",
+          terminalReason: "aborted_streaming",
+          userMessageUuid: prompt,
+        }),
+        F.commandLifecycle(prompt, "cancelled"),
+        F.commandLifecycle(steer, "started"),
+        F.assistantText("A poem.", { userMessageUuids: [steer] }),
+      ]);
+      yield* h.harness.awaitEventOf("message.updated", (e) => e.message.text === "A poem.");
+      assert.isEmpty(h.harness.terminals());
+      yield* h.claude.emitAndWait(F.result({ result: "A poem.", userMessageUuid: steer }));
+      assert.equal((yield* h.awaitTerminal(1)).status, "completed");
+
+      // Later turns still hold back a reply that is not theirs.
+      yield* h.startTurn("Now a haiku.");
+      const second = h.claude.promptUuid(2);
+      yield* h.claude.emitAll([
+        F.assistantText("A haiku.", { userMessageUuids: [second] }),
+        F.result({ result: "A haiku.", userMessageUuid: second }),
+      ]);
+      yield* h.awaitTerminal(2);
+      yield* h.startTurn("Now a limerick.");
+      yield* h.claude.emitAll([
+        F.assistantText("The background build finished."),
+        F.result({ result: "The background build finished.", userMessageUuid: "other-turn" }),
+        F.assistantText("A limerick.", { userMessageUuids: [h.claude.promptUuid(3)] }),
+      ]);
+      yield* h.harness.awaitEventOf("message.updated", (e) => e.message.text === "A limerick.");
+      assert.notInclude(h.harness.assistantText(), "The background build finished.");
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("says a web search Claude moved aside for a steer is still loading", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      yield* h.startTurn("Search for it.");
+      yield* h.claude.emitAll([
+        F.assistantToolUse(
+          { id: "toolu-search", name: "WebSearch", input: { query: "lighthouse" } },
+          { userMessageUuids: [h.claude.promptUuid(0)] },
+        ),
+        F.toolResult(
+          { toolUseId: "toolu-search", content: "[Still running.]" },
+          { toolUseResult: { detachedToolCall: true } },
+        ),
+      ]);
+      const isSettledSearch = (item: { readonly type: string; readonly status: string }) =>
+        item.type === "web_search" && item.status === "completed";
+      yield* h.harness.awaitMatchingEvent(() => h.harness.turnItems().some(isSettledSearch));
+      assert.deepInclude(h.harness.turnItems().find(isSettledSearch), {
+        patterns: ["lighthouse"],
+        results: [{ snippet: "Moved to the background. Claude reads the result when it arrives." }],
+      });
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   // regression: #23948 steers stay pending until command_lifecycle: started and keep the turn open
   it.effect("keeps a steer pending until Claude starts it", () =>
     Effect.gen(function* () {
