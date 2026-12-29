@@ -229,6 +229,16 @@ export type SidebarListItem =
       readonly group?: string;
       /** A member of a collapsed group. It keeps its place in the order and draws no row. */
       readonly hidden?: true;
+      /** The heading of the saved pane this row lists under. */
+      readonly pane?: string;
+    }
+  | {
+      /** A saved pane's heading. Its chats follow it. It takes drops and holds no place itself. */
+      readonly kind: "pane";
+      readonly key: string;
+      readonly section: SidebarSection;
+      readonly group?: string;
+      readonly paneId: string;
     }
   | {
       /** A thread group's heading. Its members follow it. */
@@ -239,6 +249,9 @@ export type SidebarListItem =
       readonly collapsed?: true;
     }
   | { readonly kind: "marker"; readonly marker: SidebarListMarker };
+
+export type SidebarPaneItem = Extract<SidebarListItem, { kind: "pane" }>;
+type OrderedItem = Exclude<SidebarListItem, SidebarPaneItem>;
 
 export function sidebarListItemId(item: SidebarListItem): string {
   return item.kind === "marker" ? sidebarMarkerId(item.marker) : item.key;
@@ -291,10 +304,11 @@ const hiddenIn = (item: SidebarListItem | undefined, group: string) =>
  * In Active, groups list above ungrouped threads, so a drop across that line returns null.
  */
 export function resolveSidebarDropTarget(
-  items: readonly SidebarListItem[],
+  listed: readonly SidebarListItem[],
   activeKey: string,
   overId: string,
 ): SidebarDropTarget | null {
+  const items = listed.filter((item): item is OrderedItem => item.kind !== "pane");
   const activeIndex = items.findIndex((item) => sidebarListItemId(item) === activeKey);
   const overIndex = items.findIndex((item) => sidebarListItemId(item) === overId);
   const active = items[activeIndex];
@@ -432,6 +446,47 @@ export function resolveSidebarDropTarget(
           },
         }
       : {}),
+  };
+}
+
+/**
+ * A saved pane lists its chats in its own order, at the place of the chat with the lowest key. So
+ * that chat's key bounds a drop next to the pane, and when it is dragged away another one takes it.
+ */
+export function withPanePlaces(
+  target: SidebarDropTarget,
+  items: readonly SidebarListItem[],
+  activeKey: string,
+  keysById: ReadonlyMap<string, string | null | undefined>,
+): SidebarDropTarget {
+  const paneOf = (key: string | null) => {
+    const row = items.find((item) => item.kind === "thread" && item.key === key);
+    return row?.kind === "thread" ? row.pane : undefined;
+  };
+  const chatsOf = (pane: string | undefined) =>
+    pane === undefined
+      ? []
+      : items.flatMap((item) => (item.kind === "thread" && item.pane === pane ? [item.key] : []));
+  const lowest = (keys: readonly string[]) =>
+    keys.reduce<string | undefined>((low, key) => {
+      const orderKey = keysById.get(key);
+      const lowKey = low === undefined ? null : keysById.get(low);
+      return orderKey != null && (lowKey == null || orderKey < lowKey) ? key : low;
+    }, undefined);
+  const bound = (key: string | null) =>
+    key === null ? null : (lowest(chatsOf(paneOf(key)).filter((id) => id !== activeKey)) ?? key);
+  const own = chatsOf(paneOf(activeKey));
+  const { bounds, heir, ...rest } = target;
+  const nextHeir =
+    own.length < 2
+      ? heir
+      : lowest(own) === activeKey
+        ? (heir ?? own.find((key) => key !== activeKey))
+        : undefined;
+  return {
+    ...rest,
+    ...(nextHeir === undefined ? {} : { heir: nextHeir }),
+    ...(bounds ? { bounds: { before: bound(bounds.before), after: bound(bounds.after) } } : {}),
   };
 }
 

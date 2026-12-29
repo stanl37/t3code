@@ -36,7 +36,6 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { PaneRow } from "@t3tools/client-runtime/state/saved-panes";
 import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts/environment";
-import { SidebarPaneHeading } from "./SidebarPaneHeading";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import type { ProjectIconColor } from "@t3tools/contracts/project";
 
@@ -622,6 +621,8 @@ export function sidebarCardHeightRem(input: {
  * would restyle every row.
  */
 export const SIDEBAR_GROUP_DRAG_OFFSET = "--sidebar-group-drag-y";
+/** The rows of a pane that takes the dragged chat. */
+export const PANE_OVER_CLASS_NAME = "bg-primary/10";
 export const SIDEBAR_SORTABLE_DRAG_DISABLED = { draggable: true } as const;
 export const SIDEBAR_SORTABLE_DRAG_ENABLED = { draggable: false } as const;
 
@@ -895,6 +896,8 @@ type SidebarThreadRowProps = {
   pane?: PaneRow | undefined;
   /** The pane is not in a thread group, so its heading starts at the edge. */
   paneOnly?: boolean | undefined;
+  /** A dragged chat would join this row's pane. */
+  paneOver?: boolean | undefined;
   /** Outline rows: the group's color, drawn behind the row. */
   groupTint?: ProjectIconColor | undefined;
   layout: SidebarRowLayout;
@@ -1890,9 +1893,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   if (variant !== "card") {
     const outline = variant === "outline";
     const pane = outline && props.dragInGroup == null ? props.pane : undefined;
-    const paneRow = pane && `pane:${props.section}:${pane.pane.id}`;
-    // A collapsed pane's first row still draws the pane's heading.
-    const hidesChat = pane?.pane.collapsed === true && !props.isActive;
     // Without a group, the pane's own line takes the place of the group's.
     const groupRail = outline && props.dragInGroup !== false && !props.paneOnly;
     const groupEnds = pane ? pane.endsGroup : props.lastInGroup;
@@ -1932,6 +1932,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           props.followsGroupDrag && "z-20 bg-sidebar",
           // A dragged row sits at the depth the drop gives it.
           pane && !props.paneOnly ? "ps-10" : (props.dragInGroup ?? outline) && "ps-5",
+          props.paneOver && PANE_OVER_CLASS_NAME,
+          props.paneOver && pane?.last && "rounded-b-md",
           outline && "relative",
           groupTint &&
             cn(
@@ -1941,22 +1943,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ),
         )}
       >
-        {pane?.first && paneRow ? (
-          <div className="-ms-5">
-            <SidebarPaneHeading
-              paneId={pane.pane.id}
-              rowId={paneRow}
-              parentRow={props.navigationParent}
-            />
-          </div>
-        ) : null}
-        {pane && !hidesChat ? (
+        {pane ? (
           <span
             aria-hidden
             className={cn(
-              "pointer-events-none absolute bottom-0 w-2 text-sidebar-foreground opacity-20",
+              "pointer-events-none absolute -top-px bottom-0 w-2 text-sidebar-foreground opacity-20",
               props.paneOnly ? "start-3" : "start-8",
-              pane.first ? "top-9" : "-top-px",
             )}
           >
             {pane.last || pane.pane.collapsed ? null : (
@@ -1980,7 +1972,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <span className="absolute inset-y-0 start-0 border-s border-current" />
             )}
             {/* Meets the middle of the title line at any interface font size. */}
-            {pane && !pane.first ? null : (
+            {pane ? null : (
               <span className="absolute start-0 top-0 h-[calc(--spacing(4.5)+1px)] w-full rounded-es border-s border-b border-current" />
             )}
           </span>
@@ -1991,11 +1983,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           render={
             <div
               ref={rowRef}
-              hidden={hidesChat}
               role="button"
               tabIndex={0}
               data-sidebar-row={threadKey}
-              data-sidebar-parent={paneRow ?? props.navigationParent}
+              data-sidebar-parent={props.navigationParent}
               aria-label={accessibility.label}
               aria-current={accessibility.current}
               data-testid={

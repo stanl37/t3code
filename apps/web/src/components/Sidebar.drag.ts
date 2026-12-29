@@ -30,6 +30,37 @@ const isShelfHeader = (item: SidebarListItem | undefined) =>
     item.marker === "snoozed-header" ||
     item.marker === "settled-header");
 
+const isMember = (item: SidebarListItem | undefined, group: string): item is Row =>
+  (item?.kind === "thread" || item?.kind === "pane") && item.group === group;
+
+/**
+ * The drop over a saved pane at `y`, or null outside every pane. The rows of a pane take a chat
+ * from outside as one target, its heading. The pane's own chat takes another chat's place.
+ */
+function paneDragOver(
+  items: readonly SidebarListItem[],
+  source: Extract<Row, { kind: "thread" }>,
+  { droppableRects: rects, pointerCoordinates, collisionRect }: Parameters<CollisionDetection>[0],
+): string | null {
+  const y = pointerCoordinates?.y;
+  if (y === undefined) return null;
+  for (const heading of items) {
+    if (heading.kind !== "pane") continue;
+    const rect = rects.get(heading.key);
+    if (!rect || y < rect.top) continue;
+    const rows = items.flatMap((item) => {
+      const row = item.kind === "thread" && item.pane === heading.key && rects.get(item.key);
+      return row ? [{ key: item.key, bottom: row.bottom, middle: row.top + row.height / 2 }] : [];
+    });
+    if (y > Math.max(rect.bottom, ...rows.map((row) => row.bottom))) continue;
+    if (source.pane !== heading.key) return heading.key;
+    const middle = collisionRect.top + collisionRect.height / 2;
+    const distance = (row: (typeof rows)[number]) => Math.abs(row.middle - middle);
+    return rows.toSorted((a, b) => distance(a) - distance(b))[0]?.key ?? source.key;
+  }
+  return null;
+}
+
 const endsSection = (item: SidebarListItem) =>
   item.kind === "marker" && (item.marker === "pinned-divider" || isShelfHeader(item));
 
@@ -50,7 +81,7 @@ function groupDragOver(
   const start = items.indexOf(heading);
   let end = start + 1;
   let height = home.height;
-  for (let item = items[end]; item?.kind === "thread" && item.group === heading.group;) {
+  for (let item = items[end]; isMember(item, heading.group);) {
     height = Math.max(height, (rects.get(item.key)?.bottom ?? home.bottom) - home.top);
     item = items[++end];
   }
@@ -171,9 +202,16 @@ export function createSidebarCollisionDetection(
       }
     }
     nearest ??= closestCenter(args)[0]?.id;
+    if (items && source?.kind === "thread") {
+      const over = paneDragOver(items, source, args);
+      const own = items.some((item) => item.kind === "thread" && item.key === over);
+      if (over !== null) return [{ id: own || valid(over) ? over : active.id }];
+    }
+    // Outside its pane, a chat leaves the pane even where the list has no other place for it.
+    const data = source?.kind === "thread" && source.pane ? { data: { leavesPane: true } } : {};
     if (nearest === undefined) return [];
-    if (nearest === active.id) return [{ id: nearest }];
-    return [{ id: valid(String(nearest)) ? nearest : active.id }];
+    if (nearest === active.id) return [{ id: nearest, ...data }];
+    return [{ id: valid(String(nearest)) ? nearest : active.id, ...data }];
   };
 }
 
@@ -204,7 +242,7 @@ export function createSidebarSortingStrategy(input: {
     const block: Row[] = [active];
     if (active.kind === "group") {
       for (const item of items.slice(activeIndex + 1)) {
-        if (item.kind !== "thread" || item.group !== active.group) break;
+        if (!isMember(item, active.group)) break;
         block.push(item);
       }
     }
@@ -228,7 +266,7 @@ export function createSidebarSortingStrategy(input: {
       }
       if (item.kind === "thread" && item.hidden) continue;
       // Rows under a group heading have their own height.
-      if (item.kind === "thread" && item.group === undefined) {
+      if (item.kind === "thread" && item.group === undefined && item.pane === undefined) {
         if (item.section === "pinned" || item.section === "active" || item.section === "working")
           cardHeight ??= rects[index]?.height;
         else slimHeight ??= rects[index]?.height;
@@ -256,6 +294,20 @@ export function createSidebarSortingStrategy(input: {
     const group = groups[target.section];
     const order = target.section === "settled" ? input.settledOrder : target.rows;
     const ranks = new Map(order.map((key, index) => [key, index]));
+    const staysInPane =
+      active.kind === "thread" && over.kind === "thread" && over.pane === active.pane;
+    let above = -1;
+    // The order has no pane headings. One ranks with its first chat, or with the row above it.
+    for (const item of items) {
+      if (item.kind === "pane" && item.section === target.section) {
+        const chats = items.flatMap((chat) =>
+          chat.kind === "thread" && chat.pane === item.key && (chat !== active || staysInPane)
+            ? [ranks.get(chat.key) ?? Number.POSITIVE_INFINITY]
+            : [],
+        );
+        ranks.set(item.key, chats.length > 0 ? Math.min(...chats) : above);
+      } else if (item.kind !== "marker" && item !== active) above = ranks.get(item.key) ?? above;
+    }
     const rank = ranks.get(active.key) ?? Number.POSITIVE_INFINITY;
     // The settled order has no headings. There, a thread that sorts first in a group goes above it.
     let index = group.findIndex(

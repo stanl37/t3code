@@ -2,7 +2,14 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
 
 import { scopedThreadKey, scopeThreadRef } from "../environment/scoped.ts";
-import { adjacentPaneMembers, openSplit, paneRows, putPane, type SavedPane } from "./savedPanes.ts";
+import {
+  adjacentPaneMembers,
+  movePaneThread,
+  openSplit,
+  paneRows,
+  putPane,
+  type SavedPane,
+} from "./savedPanes.ts";
 import { addSplit, splitCapacity, splitLayout } from "./threadSplit.ts";
 
 const local = EnvironmentId.make("local");
@@ -23,6 +30,22 @@ const listed = (id: string, group?: string) => ({
 it("keeps a chat in one pane and drops a pane left empty", () => {
   const panes = putPane([pane("one", "a", "b"), pane("two", "c")], pane("three", "b", "c"));
   expect(panes).toEqual([pane("one", "a"), pane("three", "b", "c")]);
+});
+
+it("keeps a new pane without chats until its first chat leaves again", () => {
+  const panes = putPane(putPane([], pane("new")), pane("one", "a"));
+  expect(panes).toEqual([pane("new"), pane("one", "a")]);
+  expect(putPane(panes, pane("new", "a"))).toEqual([pane("new", "a")]);
+  expect(putPane([pane("new", "a")], pane("new"))).toEqual([]);
+});
+
+it("moves a chat to another chat's place in its pane", () => {
+  const panes = [pane("one", "a", "b", "c"), pane("two", "d")];
+  const move = (key: string, over: string) =>
+    movePaneThread(panes, scopedThreadKey(ref(key)), scopedThreadKey(ref(over)));
+  expect(move("a", "c")).toEqual([pane("one", "b", "c", "a"), pane("two", "d")]);
+  expect(move("c", "a")).toEqual([pane("one", "c", "a", "b"), pane("two", "d")]);
+  expect(move("a", "d")).toEqual(panes);
 });
 
 it("opens a pane from any of its chats without moving them", () => {

@@ -208,10 +208,15 @@ import {
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import {
   addToPane,
+  canAddToPane,
   canOpenSplit,
   closeSplit,
+  dropInPane,
+  newGroupPane,
   newSidebarPane,
+  readEmptyPaneGroup,
   readPaneChoices,
+  reorderPane,
   splitCandidate,
   splitWith,
   useSavedPanes,
@@ -235,6 +240,7 @@ import {
   resolveSidebarSweepKeys,
   resolveSidebarDropTarget,
   resolveSidebarDropVerb,
+  withPanePlaces,
   resolveSidebarReorderableThreadKeys,
   shouldCreateNewThreadInCurrentProject,
   resolveScopedNewThreadProjectRef,
@@ -245,6 +251,7 @@ import {
   threadShortcutContext,
   useThreadJumpHintsVisible,
   type SidebarListItem,
+  type SidebarPaneItem,
   type SidebarSection,
 } from "./Sidebar.logic";
 import {
@@ -284,6 +291,7 @@ import {
   SidebarThreadGroup,
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
+import { SidebarPaneHeading } from "./sidebar/SidebarPaneHeading";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
@@ -770,6 +778,7 @@ function useSidebarThreads(input: {
       [pinnedThreads, folderGroups === null ? activeThreads : [], visibleWorkingThreads],
       savedPanes,
     ),
+    emptyPanes: savedPanes.filter((pane) => pane.threads.length === 0),
     pinnedKeys: pinnedThreads.map(threadShellKey),
     activeKeys: activeThreads.map(threadShellKey),
   };
@@ -1209,6 +1218,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     readonly targetSection: SidebarSection | null;
     /** The group the dragged thread would join or stay in. */
     readonly targetGroup: string | null;
+    /** The heading of the saved pane the dragged thread would join. */
+    readonly targetPane: string | null;
     readonly contextDrag: boolean;
     /** How far drop hints and a row turning into a card can reach past the list end. */
     readonly reach: number;
@@ -1538,6 +1549,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     snoozedThreadKeys,
     sectionByThreadKey,
     paneRowByKey,
+    emptyPanes,
     pinnedKeys,
     activeKeys,
   } = useSidebarThreads({
@@ -2467,7 +2479,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       let last: Element = heading;
       for (
         let row = heading.nextElementSibling;
-        row instanceof HTMLElement && members.has(row.dataset.threadItem ?? "");
+        row instanceof HTMLElement &&
+        (members.has(row.dataset.threadItem ?? "") || row.dataset.paneGroup === activeKey);
         row = row.nextElementSibling
       ) {
         last = row;
@@ -2504,6 +2517,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       activeSection,
       targetSection: activeSection,
       targetGroup: outlines.get(activeKey)?.group.id ?? null,
+      targetPane: null,
       contextDrag: false,
       // Two labels, the hints, and a slim row turning into a card, less the space above the shelves
       // and the room the list gains for the labels.
@@ -2545,7 +2559,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             composerDraftHasUserContent(store.draftsByThreadKey[draftKey])),
       ),
   );
+  // An empty pane whose group lists no thread sits with the ungrouped threads.
+  const listedGroups = new Set(
+    [...groupOutlines.values()].flatMap((outline) =>
+      outline.section === "pinned" || outline.section === "active" ? [outline.group.id] : [],
+    ),
+  );
+  const loosePanes = emptyPanes.filter((pane) => !pane.group || !listedGroups.has(pane.group.id));
   const sidebarListItemsFresh = ((): readonly SidebarListItem[] => {
+    const paneItem = (
+      paneId: string,
+      section: SidebarSection,
+      group: string | undefined,
+    ): SidebarPaneItem => ({
+      kind: "pane",
+      key: `pane:${section}:${paneId}`,
+      section,
+      paneId,
+      ...(group === undefined ? {} : { group }),
+    });
     const rowsOf = (
       list: readonly EnvironmentThreadShell[],
       section: SidebarSection,
@@ -2553,12 +2585,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       list.flatMap((thread): SidebarListItem[] => {
         const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
         const outline = outlines.get(key);
-        const paneRow = paneRowByKey.get(key);
-        const paneHides =
-          paneRow?.pane.collapsed === true && !paneRow.first && key !== routeRowThreadKey;
+        // A collapsed group lists no panes, and its open row stands alone.
+        const paneRow = outline?.collapsed ? undefined : paneRowByKey.get(key);
+        const heading = paneRow && paneItem(paneRow.pane.id, section, outline?.group.id);
+        const paneHides = paneRow?.pane.collapsed === true && key !== routeRowThreadKey;
         if (!outline)
           return [
-            { kind: "thread", key, section, ...(paneHides ? { hidden: true as const } : {}) },
+            ...(heading && paneRow.first ? [heading] : []),
+            {
+              kind: "thread",
+              key,
+              section,
+              ...(heading ? { pane: heading.key } : {}),
+              ...(paneHides ? { hidden: true as const } : {}),
+            },
           ];
         const group = outline.group.id;
         return [
@@ -2571,13 +2611,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   group,
                   ...(outline.collapsed ? { collapsed: true as const } : {}),
                 },
+                ...(outline.collapsed || !(section === "pinned" || section === "active")
+                  ? []
+                  : emptyPanes.flatMap((pane) =>
+                      pane.group?.id === group ? [paneItem(pane.id, section, group)] : [],
+                    )),
               ]
             : []),
+          ...(heading && paneRow.first ? [heading] : []),
           {
             kind: "thread",
             key,
             section,
             group,
+            ...(heading ? { pane: heading.key } : {}),
             // A collapsed group keeps the open thread's row, so the user can see where they are.
             ...(paneHides || (outline.collapsed && key !== routeRowThreadKey)
               ? { hidden: true }
@@ -2592,7 +2639,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         activeThreads.length +
         workingThreads.length +
         snoozedThreads.length +
-        settledCount ===
+        settledCount +
+        loosePanes.length ===
         0
     ) {
       return [];
@@ -2603,6 +2651,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     items.push({ kind: "marker", marker: "pinned-divider" });
     const activeRows = rowsOf(activeThreads, "active");
     items.push({ kind: "marker", marker: "active-placeholder" });
+    // Groups list above ungrouped threads.
+    const firstLoose = activeRows.findIndex((item) => item.kind !== "marker" && !item.group);
+    if (projectFolders === null)
+      activeRows.splice(
+        firstLoose === -1 ? activeRows.length : firstLoose,
+        0,
+        ...loosePanes.map((pane) => paneItem(pane.id, "active", undefined)),
+      );
     items.push(...activeRows);
     if (workingThreads.length > 0) {
       items.push({ kind: "marker", marker: "working-header" });
@@ -2626,8 +2682,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         : item.section +
           ":" +
           item.key +
-          (item.kind === "thread" && (item.group || item.hidden)
-            ? ":" + (item.group ?? "") + (item.hidden ? ":hidden" : "")
+          (item.kind === "thread" && (item.group || item.hidden || item.pane)
+            ? ":" + (item.group ?? "") + (item.hidden ? ":hidden" : "") + (item.pane ?? "")
             : item.kind === "group" && item.collapsed
               ? ":collapsed"
               : ""),
@@ -2680,18 +2736,27 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     previousShelfLayoutKeyRef.current = shelfLayoutKey;
     listMotionRef.current?.update(listMotionPass.animate && shelvesUnchanged);
   }, [listMotionPass, shelfLayoutKey]);
+  const paneHeading = (id: string) =>
+    sidebarListItems.find(
+      (item): item is SidebarPaneItem => item.kind === "pane" && item.key === id,
+    );
   const handleThreadDragOver = (event: DragOverEvent) => {
-    const target = event.over
-      ? resolveSidebarDropTarget(sidebarListItems, String(event.active.id), String(event.over.id))
-      : null;
-    const targetSection = target?.section ?? null;
-    const targetGroup = target?.group ?? null;
+    const pane = event.over ? paneHeading(String(event.over.id)) : undefined;
+    const target =
+      event.over && !pane
+        ? resolveSidebarDropTarget(sidebarListItems, String(event.active.id), String(event.over.id))
+        : null;
+    const targetSection = pane?.section ?? target?.section ?? null;
+    const targetGroup = pane?.group ?? target?.group ?? null;
+    const targetPane = projectFolders === null ? (pane?.key ?? null) : null;
     setDragState((current) =>
       current === null ||
       current.activeKey !== String(event.active.id) ||
-      (current.targetSection === targetSection && current.targetGroup === targetGroup)
+      (current.targetSection === targetSection &&
+        current.targetGroup === targetGroup &&
+        current.targetPane === targetPane)
         ? current
-        : { ...current, targetSection, targetGroup },
+        : { ...current, targetSection, targetGroup, targetPane },
     );
   };
 
@@ -2719,8 +2784,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const dragActivationY = dragState?.activationY;
   // What dropping the dragged row on `overId` does. Null when the drop changes nothing.
   const planDrop = (activeKey: string, overId: string) => {
-    const target = resolveSidebarDropTarget(sidebarListItems, activeKey, overId);
-    if (target === null) return null;
+    const slot = resolveSidebarDropTarget(sidebarListItems, activeKey, overId);
+    if (slot === null) return null;
+    const target = withPanePlaces(
+      slot,
+      sidebarListItems,
+      activeKey,
+      slot.section === "pinned" ? pinnedKeysById : activeKeysById,
+    );
     const outline = groupOutlines.get(activeKey);
     if (outline) {
       const pinned = target.section === "pinned";
@@ -2806,20 +2877,89 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     return { target, thread, source, group, plan };
   };
+  // The drop that lists a thread next to a pane's chats, in the pane's section and group. Null when
+  // no such place takes an order key. The pane's own order still lists its chats together then.
+  const planPaneDrop = (activeKey: string, pane: SidebarPaneItem) => {
+    const at = sidebarListItems.indexOf(pane);
+    const chats = sidebarListItems.filter(
+      (item) => item.kind === "thread" && item.pane === pane.key && item.key !== activeKey,
+    );
+    for (const item of [
+      ...chats.toReversed(),
+      sidebarListItems[at - 1],
+      sidebarListItems[at + chats.length + 1],
+    ]) {
+      if (!item || item.kind === "pane") continue;
+      const planned = planDrop(activeKey, sidebarListItemId(item));
+      if (planned?.target.section === pane.section && planned.target.group === (pane.group ?? null))
+        return planned;
+    }
+    return null;
+  };
+  const canDropOn = (activeKey: string, id: string) => {
+    const pane = paneHeading(id);
+    if (!pane) return planDrop(activeKey, id) !== null;
+    const thread = threadByKey.get(activeKey);
+    return (
+      thread !== undefined &&
+      canAddToPane(pane.paneId, scopeThreadRef(thread.environmentId, thread.id))
+    );
+  };
   const dndCollisionDetection =
     draggedKey === undefined
       ? createSidebarCollisionDetection(() => true)
-      : createSidebarCollisionDetection((id) => planDrop(draggedKey, id) !== null, {
+      : createSidebarCollisionDetection((id) => canDropOn(draggedKey, id), {
           items: sidebarListItems,
           activationY: dragActivationY ?? null,
         });
   const handleThreadDragEnd = (event: DragEndEvent) => {
     if (projectFolders !== null) return;
     // dnd-kit publishes `over` in an effect, one commit behind the measured collisions.
-    const overId = event.collisions?.[0]?.id ?? event.over?.id;
-    const planned = overId === undefined ? null : planDrop(String(event.active.id), String(overId));
-    if (planned === null) return;
-    const { plan, target, thread: activeThread, group } = planned;
+    const collision = event.collisions?.[0];
+    const overId = collision?.id ?? event.over?.id;
+    if (overId === undefined) return;
+    const draggedId = String(event.active.id);
+    const pane = paneHeading(String(overId));
+    const paneOf = (id: string) => {
+      const item = sidebarListItems.find((row) => row.kind === "thread" && row.key === id);
+      return item?.kind === "thread" ? item.pane : undefined;
+    };
+    const ownPane = paneOf(draggedId);
+    const dragged = threadByKey.get(draggedId);
+    if (
+      ownPane !== undefined &&
+      ownPane === paneOf(String(overId)) &&
+      !collision?.data?.leavesPane
+    ) {
+      reorderPane(draggedId, String(overId));
+      return;
+    }
+    const planned = pane ? planPaneDrop(draggedId, pane) : planDrop(draggedId, String(overId));
+    // Settling a chat keeps it in its pane, as the Settle button does.
+    const leavesPane = ownPane !== undefined && planned?.target.section !== "settled";
+    const paneGroup = !pane
+      ? undefined
+      : pane.group
+        ? groupOutlinesByGroup.get(pane.group)?.group
+        : readEmptyPaneGroup(pane.paneId);
+    if (planned === null) {
+      if (!dragged) return;
+      const ref = scopeThreadRef(dragged.environmentId, dragged.id);
+      if (pane) {
+        if (!checkThreadOperations([dragged], undefined, messages)) return;
+        dropInPane(pane.paneId, ref, paneGroup);
+        if (settledThreadKeys.has(draggedId)) attemptUnsettle(ref);
+        else if (snoozedThreadKeys.has(draggedId)) attemptUnsnooze(ref);
+      } else if (leavesPane) closeSplit(ref, ref);
+      return;
+    }
+    const { plan, target, thread: activeThread } = planned;
+    const group =
+      paneGroup !== undefined &&
+      paneGroup?.id !== activeThread.group?.id &&
+      readEnvironmentThreadGroupsEnabled(activeThread.environmentId)
+        ? { from: activeThread.group?.id ?? null, to: paneGroup }
+        : planned.group;
     const activeKey = threadShellKey(activeThread);
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
     if (plan.kind === "settle" && settlingThreadKeysRef.current.has(activeKey)) return;
@@ -2843,6 +2983,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       )
     )
       return;
+    if (pane) dropInPane(pane.paneId, threadRef);
+    else if (leavesPane) closeSplit(threadRef, threadRef);
     const drop = {
       key: activeKey,
       sourceSection: planned.source,
@@ -4122,6 +4264,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       dragState === null || isContextDrag
                         ? undefined
                         : groupOutlines.get(dragState.activeKey);
+                    const overPane = dragState?.contextDrag === false ? dragState.targetPane : null;
                     const renderThreadRow = (
                       thread: EnvironmentThreadShell,
                       section: SidebarSection,
@@ -4171,12 +4314,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           activeGroup={outline?.active}
                           pane={paneRow}
                           paneOnly={paneRow !== undefined && outline === undefined}
+                          paneOver={
+                            paneRow !== undefined &&
+                            overPane === `pane:${section}:${paneRow.pane.id}`
+                          }
                           groupTint={
                             groupTintEnabled ? groupIconColor(outline?.group.icon) : undefined
                           }
                           layout={rowLayout}
                           section={section}
                           navigationParent={
+                            (paneRow && `pane:${section}:${paneRow.pane.id}`) ??
                             outline?.id ??
                             folderRow ??
                             (section === "working" || section === "snoozed" || section === "settled"
@@ -4274,7 +4422,33 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         onFileDropDraft={handleFileDrop}
                       />,
                     ];
-                    for (const item of sidebarListItems) {
+                    for (const [index, item] of sidebarListItems.entries()) {
+                      if (item.kind === "pane") {
+                        const outline = groupOutlines.get(`group:${item.section}:${item.group}`);
+                        const next = sidebarListItems
+                          .slice(index + 1)
+                          .find((row) => row.kind !== "thread" || !row.hidden);
+                        items.push(
+                          <SidebarPaneHeading
+                            key={item.key}
+                            paneId={item.paneId}
+                            rowId={item.key}
+                            parentRow={
+                              outline?.id ??
+                              (item.section === "working" ? "shelf:working" : undefined)
+                            }
+                            groupRow={outline?.id}
+                            activeGroup={outline?.active === true}
+                            endsGroup={!next || next.kind === "marker" || next.group !== item.group}
+                            groupTint={
+                              groupTintEnabled ? groupIconColor(outline?.group.icon) : undefined
+                            }
+                            followsGroupDrag={outline !== undefined && outline === draggedOutline}
+                            over={overPane === item.key}
+                          />,
+                        );
+                        continue;
+                      }
                       if (item.kind === "group") {
                         const outline = groupOutlines.get(item.key);
                         if (!outline) continue;
@@ -4344,6 +4518,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               if (isMobile) setOpenMobile(false);
                               void handleNewThread(projectRef, { group: outline.group });
                             }}
+                            onNewPane={
+                              item.section === "pinned" || item.section === "active"
+                                ? () => {
+                                    if (outline.collapsed)
+                                      toggleGroup(outline.section, outline.group.id);
+                                    newGroupPane(outline.group, gt`New pane`);
+                                  }
+                                : undefined
+                            }
                             onEdit={(kind) => {
                               const members = threads.filter(
                                 (t) => t.group?.id === outline.group.id && t.archivedAt === null,

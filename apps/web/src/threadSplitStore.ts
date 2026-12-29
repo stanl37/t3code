@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   findPane,
+  movePaneThread,
   openSplit,
   putPane,
   type SavedPane,
@@ -20,6 +21,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-split";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import * as Atom from "effect/reactivity/Atom";
 
 import {
@@ -29,7 +31,11 @@ import {
 } from "./hooks/useLocalStorage";
 import { randomUUID } from "./lib/utils";
 import { appAtomRegistry } from "./rpc/atomRegistry";
-import { readEnvironmentThreadGroupsEnabled, readThreadShell } from "./state/entities";
+import {
+  readEnvironmentThreadGroupsEnabled,
+  readThreadShell,
+  readThreadShells,
+} from "./state/entities";
 import { readEnvironment } from "./state/environments";
 import { threadEnvironment } from "./state/threads";
 import { isThreadPoppedOut } from "./threadPopoutStore";
@@ -68,21 +74,25 @@ function readSplit(main: ScopedThreadRef) {
   return openSplit(appAtomRegistry.get(threadSplitAtom), appAtomRegistry.get(savedPanesAtom), main);
 }
 
+const findPaneById = (id: string) =>
+  appAtomRegistry.get(savedPanesAtom).find((item) => item.id === id);
 const readPane = (ref: ScopedThreadRef) => findPane(appAtomRegistry.get(savedPanesAtom), ref);
 
-/** A pane sits in one group, so its chats join the first of `threads` that has a group. */
-function groupPane(threads: readonly ScopedThreadRef[]) {
-  const shells = threads.flatMap((ref) => readThreadShell(ref) ?? []);
-  const group = shells.find((shell) => shell.group)?.group;
-  if (!group) return;
-  for (const shell of shells) {
-    if (shell.group?.id === group.id || !readEnvironmentThreadGroupsEnabled(shell.environmentId))
+function setGroup(threads: readonly ScopedThreadRef[], group: ThreadGroup | null) {
+  for (const shell of threads.flatMap((ref) => readThreadShell(ref) ?? [])) {
+    if (shell.group?.id === group?.id || !readEnvironmentThreadGroupsEnabled(shell.environmentId))
       continue;
     void runAtomCommand(appAtomRegistry, threadEnvironment.setGroup, {
       environmentId: shell.environmentId,
       input: { threadId: shell.id, group, expectedGroup: shell.group ?? null },
     });
   }
+}
+
+/** A pane sits in one group, so its chats join the first of `threads` that has a group. */
+function groupPane(threads: readonly ScopedThreadRef[]) {
+  const group = threads.map((ref) => readThreadShell(ref)?.group).find(Boolean);
+  if (group) setGroup(threads, group);
 }
 
 /** Saves `threads`, in screen order, as a pane in the group of `main`. */
@@ -107,6 +117,22 @@ export function newSidebarPane(threads: readonly ScopedThreadRef[], name: string
   if (main) appAtomRegistry.set(unnamedPaneAtom, savePane(main, threads, name));
 }
 
+export function newGroupPane(group: ThreadGroup, name: string) {
+  const id = randomUUID();
+  updatePanes((panes) =>
+    putPane(panes, { id, name, threads: [], stacked: false, collapsed: false, group }),
+  );
+  appAtomRegistry.set(unnamedPaneAtom, id);
+}
+
+/** The group of a pane without chats, under the name the group has now. */
+export function readEmptyPaneGroup(id: string) {
+  const group = findPaneById(id)?.group;
+  return group
+    ? (readThreadShells().find((shell) => shell.group?.id === group.id)?.group ?? group)
+    : null;
+}
+
 /** What the sidebar menu offers for `ref`: its pane, and the panes it can go to. */
 export function readPaneChoices(ref: ScopedThreadRef) {
   const own = readPane(ref);
@@ -119,12 +145,29 @@ export function readPaneChoices(ref: ScopedThreadRef) {
   };
 }
 
+export function canAddToPane(id: string, ref: ScopedThreadRef) {
+  const pane = findPaneById(id);
+  return pane !== undefined && pane.threads.length < MAX_SPLIT_CHATS && splitCandidate(ref);
+}
+
 export function addToPane(id: string, ref: ScopedThreadRef) {
-  const pane = appAtomRegistry.get(savedPanesAtom).find((item) => item.id === id);
+  if (findPaneById(id)?.threads.length === 0) dropInPane(id, ref, readEmptyPaneGroup(id));
+  else {
+    dropInPane(id, ref);
+    groupPane(findPaneById(id)?.threads ?? []);
+  }
+}
+
+/** Adds `ref` to a pane whose group the caller knows. Without `group`, the chat keeps its own. */
+export function dropInPane(id: string, ref: ScopedThreadRef, group?: ThreadGroup | null) {
+  const pane = findPaneById(id);
   if (!pane || pane.threads.length >= MAX_SPLIT_CHATS) return;
-  const threads = [...pane.threads, ref];
-  updatePanes((panes) => putPane(panes, { ...pane, threads }));
-  groupPane(threads);
+  updatePanes((panes) => putPane(panes, { ...pane, threads: [...pane.threads, ref] }));
+  if (group !== undefined) setGroup([ref], group);
+}
+
+export function reorderPane(key: string, overKey: string) {
+  updatePanes((panes) => movePaneThread(panes, key, overKey));
 }
 
 export function updatePane(

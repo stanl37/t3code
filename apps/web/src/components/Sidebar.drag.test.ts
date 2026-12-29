@@ -14,6 +14,7 @@ import {
   type SidebarListItem,
   type SidebarListMarker,
   type SidebarSection,
+  withPanePlaces,
 } from "./Sidebar.logic";
 
 const thread = (key: string, section: SidebarSection): SidebarListItem => ({
@@ -40,7 +41,9 @@ function layout(
       item.kind === "marker" &&
       (item.marker === "pinned-header" || item.marker === "pinned-divider");
     const height =
-      item.kind === "group" || (item.kind === "thread" && item.group !== undefined)
+      item.kind === "group" ||
+      item.kind === "pane" ||
+      (item.kind === "thread" && (item.group ?? item.pane) !== undefined)
         ? 36 * scale
         : item.kind === "thread"
           ? (item.section === "pinned" || item.section === "active" ? cardHeight : 36) * scale
@@ -479,6 +482,119 @@ describe("sidebar drag projection", () => {
       index < 5 ? rect : { ...rect, top: rect.top + 300, bottom: rect.bottom + 300 },
     );
     expect(strategy({ ...args, rects, index: 5 })?.y).toBe(0);
+  });
+});
+
+describe("saved panes", () => {
+  const heading: SidebarListItem = { kind: "group", key: "heading", section: "active", group: "G" };
+  const pane = (paneId: string): SidebarListItem => ({
+    kind: "pane",
+    key: paneId,
+    section: "active",
+    group: "G",
+    paneId,
+  });
+  const chat = (key: string, paneKey?: string): SidebarListItem => ({
+    kind: "thread",
+    key,
+    section: "active",
+    group: "G",
+    ...(paneKey ? { pane: paneKey } : {}),
+  });
+  const items = [
+    pinnedHeader,
+    divider,
+    heading,
+    pane("empty"),
+    chat("x"),
+    pane("P"),
+    chat("a", "P"),
+    chat("b", "P"),
+    chat("y"),
+    settledHeader,
+    marker("settled-placeholder"),
+  ];
+  const { rects } = layout(items, "x", "x");
+  const rectOf = (id: string) => rects[items.findIndex((item) => sidebarListItemId(item) === id)]!;
+  const drag = (source: string, over: string, isValid = (_id: string) => true) => {
+    const { top, height } = rectOf(over);
+    return createSidebarCollisionDetection(isValid, { items })({
+      active: {
+        id: source,
+        data: { current: {} },
+        rect: { current: { initial: rectOf(source), translated: rectOf(over) } },
+      },
+      collisionRect: rectOf(over),
+      droppableRects: new Map(items.map((item, index) => [sidebarListItemId(item), rects[index]!])),
+      droppableContainers: items.map((item, index) => ({
+        id: sidebarListItemId(item),
+        key: sidebarListItemId(item),
+        disabled: false,
+        data: { current: {} },
+        node: { current: null },
+        rect: { current: rects[index]! },
+      })),
+      pointerCoordinates: { x: 130, y: top + height / 2 },
+    })[0];
+  };
+
+  it("takes a chat from outside on every row of the pane", () => {
+    expect(["empty", "P", "a", "b"].map((over) => drag("x", over)?.id)).toEqual([
+      "empty",
+      "P",
+      "P",
+      "P",
+    ]);
+    expect(drag("x", "a", (id) => id !== "P")).toEqual({ id: "x" });
+    expect(drag("x", "y")).toEqual({ id: "y" });
+  });
+
+  it("reorders a chat inside its pane and lets it leave outside", () => {
+    expect(drag("a", "b")).toEqual({ id: "b" });
+    expect(drag("b", "P")).toEqual({ id: "a" });
+    expect(drag("a", "empty")).toEqual({ id: "empty" });
+    expect(drag("a", "y")).toEqual({ id: "y", data: { leavesPane: true } });
+    expect(drag("a", "y", () => false)).toEqual({ id: "a", data: { leavesPane: true } });
+  });
+
+  it("keeps pane headings above their chats while a chat moves", () => {
+    const input = { items, settledOrder: [], settledExpanded: true };
+    const moved = (active: string, over: string, ...ids: string[]) => {
+      const offsets = preview(input, active, over);
+      return ids.map((id) => offsets.get(id)?.y);
+    };
+    // Nothing makes room while the pane takes the chat.
+    expect(moved("x", "P", "empty", "P", "a", "b", "y")).toEqual([0, 0, 0, 0, 0]);
+    expect(moved("y", "x", "empty", "x", "P", "a", "b")).toEqual([0, 37, 37, 37, 37]);
+    expect(moved("b", "a", "P", "a", "y")).toEqual([0, 37, 0]);
+    // The first chat leaves and its pane stays with the other one.
+    expect(moved("a", "x", "x", "P", "b", "y")).toEqual([37, 37, 0, 0]);
+    // The group takes its panes along.
+    expect(moved("heading", "heading", "empty", "P", "b")).toEqual([0, 0, 0]);
+  });
+
+  it("holds a pane's place by the chat with the lowest key", () => {
+    const keys = new Map([
+      ["x", "m"],
+      ["a", "t"],
+      ["b", "p"],
+      ["y", "w"],
+    ]);
+    const place = (source: string, over: string) =>
+      withPanePlaces(resolveSidebarDropTarget(items, source, over)!, items, source, keys);
+    expect(place("y", "a").bounds).toEqual({ before: "x", after: "b" });
+    // The chat that holds the place hands its key on. The others leave it alone.
+    expect(place("b", "y")).toMatchObject({ heir: "a", bounds: { before: "y", after: null } });
+    expect(place("a", "y").heir).toBeUndefined();
+  });
+
+  it("orders the chats alone", () => {
+    expect(resolveSidebarDropTarget(items, "y", "a")).toMatchObject({
+      group: "G",
+      activeOrder: ["x", "y", "a", "b"],
+      rows: ["heading", "x", "y", "a", "b"],
+    });
+    expect(resolveSidebarDropTarget(items, "x", "P")).toBeNull();
   });
 });
 

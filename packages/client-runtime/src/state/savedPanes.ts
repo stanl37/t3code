@@ -1,4 +1,5 @@
 import { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 
 import { scopedThreadKey, scopeThreadRef } from "../environment/scoped.ts";
@@ -12,6 +13,8 @@ export const SavedPane = Schema.Struct({
   threads: Schema.Array(ScopedThreadRef),
   stacked: Schema.Boolean,
   collapsed: Schema.Boolean,
+  /** Where a pane without chats sits. Its first chat joins this group. */
+  group: Schema.optional(ThreadGroup),
 });
 export type SavedPane = typeof SavedPane.Type;
 export const SavedPanes = Schema.Array(SavedPane);
@@ -35,7 +38,10 @@ export function openSplit<T extends ThreadSplit>(
   return pane ? { ...split, threads: pane.threads, preferStacked: pane.stacked } : split;
 }
 
-/** Adds or replaces a pane. Its chats leave any other pane, and a pane left empty goes away. */
+/**
+ * Adds or replaces a pane. Its chats leave any other pane, and a pane that loses its last chat goes
+ * away. A new pane without chats stays until it gets one.
+ */
 export function putPane(panes: SavedPanes, pane: SavedPane): SavedPanes {
   const next = { ...pane, threads: pane.threads.slice(0, MAX_SPLIT_CHATS) };
   const taken = new Set(next.threads.map(scopedThreadKey));
@@ -46,9 +52,22 @@ export function putPane(panes: SavedPanes, pane: SavedPane): SavedPanes {
         ? { ...item, threads: item.threads.filter((ref) => !taken.has(scopedThreadKey(ref))) }
         : item,
   );
+  const hadChats = new Set(panes.flatMap((item) => (item.threads.length > 0 ? [item.id] : [])));
   return (panes.some((item) => item.id === pane.id) ? others : [...others, next]).filter(
-    (item) => item.threads.length > 0,
+    (item) => item.threads.length > 0 || !hadChats.has(item.id),
   );
+}
+
+/** Moves a pane's chat to the place of another one of its chats. Both are scoped thread keys. */
+export function movePaneThread(panes: SavedPanes, key: string, overKey: string): SavedPanes {
+  return panes.map((pane) => {
+    const threads = [...pane.threads];
+    const from = threads.findIndex((ref) => scopedThreadKey(ref) === key);
+    const to = threads.findIndex((ref) => scopedThreadKey(ref) === overKey);
+    if (from === -1 || to === -1 || from === to) return pane;
+    threads.splice(to, 0, ...threads.splice(from, 1));
+    return { ...pane, threads };
+  });
 }
 
 type Listed = Pick<EnvironmentThreadShell, "environmentId" | "id" | "group">;

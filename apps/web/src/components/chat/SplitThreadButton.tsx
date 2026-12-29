@@ -225,13 +225,13 @@ function SavedPaneForm({
         <Button
           type="button"
           size="xs"
-          variant="ghost-muted"
+          variant="ghost-destructive"
           onClick={() => {
             removePane(pane.id);
             onDone();
           }}
         >
-          {gt`Remove pane`}
+          {gt`Delete pane`}
         </Button>
       ) : null}
     </form>

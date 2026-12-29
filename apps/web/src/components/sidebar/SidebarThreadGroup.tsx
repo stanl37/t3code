@@ -37,6 +37,7 @@ import {
   ClockIcon,
   ChevronDownIcon,
   CircleCheckIcon,
+  Columns2Icon,
   EllipsisIcon,
   PencilIcon,
   PinIcon,
@@ -267,6 +268,8 @@ export function SidebarThreadGroup(props: {
   /** Read when the menu opens: the projects and machines a new thread in the group can start in. */
   newThreadDestinations: () => readonly ThreadGroupDestination[];
   onNewThread: (projectRef: ScopedProjectRef) => void;
+  /** Absent where the group cannot list a pane. */
+  onNewPane: (() => void) | undefined;
   tint: ProjectIconColor | undefined;
 }) {
   const gt = useGT();
@@ -342,13 +345,14 @@ export function SidebarThreadGroup(props: {
     );
     for (
       let row = node.current?.nextElementSibling;
-      row instanceof HTMLElement && keys.has(row.dataset.threadItem ?? "");
+      row instanceof HTMLElement &&
+      (keys.has(row.dataset.threadItem ?? "") || row.dataset.paneGroup === id);
       row = row.nextElementSibling
     ) {
       if (offset === null) row.style.removeProperty(SIDEBAR_GROUP_DRAG_OFFSET);
       else row.style.setProperty(SIDEBAR_GROUP_DRAG_OFFSET, `${offset}px`);
     }
-  }, [members, node, offset]);
+  }, [id, members, node, offset]);
   return (
     <li
       ref={setNodeRef}
@@ -532,6 +536,12 @@ export function SidebarThreadGroup(props: {
               <T>New thread in group</T>
             </MenuItem>
           )}
+          {props.onNewPane ? (
+            <MenuItem onClick={props.onNewPane}>
+              <Columns2Icon />
+              {gt`New pane in group`}
+            </MenuItem>
+          ) : null}
           <MenuSeparator />
           {threadGroupPinnable(section) ? (
             <MenuItem disabled={!props.canPin} onClick={() => props.onPin(id)}>
