@@ -17,7 +17,7 @@ it("keeps one editor per scoped thread through promotion, shrinking and restorin
   const third = scopeThreadRef(local, ThreadId.make("b"));
   const other = scopeThreadRef(local, ThreadId.make("c"));
   const split: ThreadSplit = {
-    capacity: splitCapacity(1400, 800),
+    capacity: splitCapacity(1000, 800),
     preferStacked: false,
     threads: [],
   };
@@ -27,7 +27,7 @@ it("keeps one editor per scoped thread through promotion, shrinking and restorin
   const stacked = { ...pair, preferStacked: true };
   expect(splitLayout(stacked, remote)).toMatchObject({ stacked: true, visible: [main] });
   expect(addSplit(stacked, remote, third)).toBe(pair.threads);
-  expect(splitLayout({ ...stacked, capacity: splitCapacity(900, 500) }, main)).toMatchObject({
+  expect(splitLayout({ ...stacked, capacity: splitCapacity(700, 500) }, main)).toMatchObject({
     stacked: false,
     visible: [remote],
   });
@@ -36,16 +36,16 @@ it("keeps one editor per scoped thread through promotion, shrinking and restorin
   expect(splitLayout(full, main).visible).toEqual([remote, third]);
   expect(splitLayout(full, other).peers).toEqual([]);
 
-  const narrow = { ...full, capacity: splitCapacity(700, 500) };
+  const narrow = { ...full, capacity: splitCapacity(500, 500) };
   expect(splitLayout(narrow, remote)).toMatchObject({
     canAdd: false,
     peers: [main, third],
     visible: [],
   });
-  const tall = { ...narrow, capacity: splitCapacity(700, 800) };
+  const tall = { ...narrow, capacity: splitCapacity(500, 800) };
   expect(splitLayout(tall, remote)).toMatchObject({ stacked: true, visible: [main] });
   expect(splitLayout(full, remote).visible).toEqual([main, third]);
-  const wider = { ...narrow, capacity: splitCapacity(1000, 500) };
+  const wider = { ...narrow, capacity: splitCapacity(700, 500) };
   expect(splitLayout(wider, remote).visible).toEqual([main]);
   const remaining = removeSplit(wider.threads, main);
   expect(splitLayout({ ...wider, threads: remaining }, remote).visible).toEqual([third]);

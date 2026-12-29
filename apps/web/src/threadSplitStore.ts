@@ -1,21 +1,51 @@
 import { useAtomValue } from "@effect/atom-react";
+import {
+  findPane,
+  openSplit,
+  putPane,
+  type SavedPane,
+  SavedPanes,
+} from "@t3tools/client-runtime/state/saved-panes";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { filterSearchableThreads } from "@t3tools/client-runtime/state/thread-search";
 import {
   addSplit,
   canSplitWith,
+  MAX_SPLIT_CHATS,
   preferStackedAtom,
   removeSplit,
   splitCapacity,
   splitLayout,
   splitThreadsAtom,
 } from "@t3tools/client-runtime/state/thread-split";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Atom from "effect/reactivity/Atom";
 
+import {
+  readLocalStorageValue,
+  subscribeLocalStorageKey,
+  writeLocalStorageValue,
+} from "./hooks/useLocalStorage";
+import { randomUUID } from "./lib/utils";
 import { appAtomRegistry } from "./rpc/atomRegistry";
-import { readThreadShell } from "./state/entities";
+import { readEnvironmentThreadGroupsEnabled, readThreadShell } from "./state/entities";
 import { readEnvironment } from "./state/environments";
+import { threadEnvironment } from "./state/threads";
 import { isThreadPoppedOut } from "./threadPopoutStore";
+
+const SAVED_PANES_KEY = "t3code:saved-panes:v1";
+const NO_PANES: SavedPanes = [];
+const readPanes = () => readLocalStorageValue(SAVED_PANES_KEY, NO_PANES, SavedPanes);
+// Every app window writes the same key, so panes stay in step between windows.
+const savedPanesAtom = Atom.make((get) => {
+  get.addFinalizer(subscribeLocalStorageKey(SAVED_PANES_KEY, () => get.setSelf(readPanes())));
+  return readPanes();
+}).pipe(Atom.keepAlive);
+
+function updatePanes(update: (panes: SavedPanes) => SavedPanes) {
+  writeLocalStorageValue(SAVED_PANES_KEY, update, NO_PANES, SavedPanes);
+}
 
 export const splitCapacityAtom = Atom.make(splitCapacity(0, 0)).pipe(Atom.keepAlive);
 const threadSplitAtom = Atom.make((get) => ({
@@ -24,12 +54,95 @@ const threadSplitAtom = Atom.make((get) => ({
   threads: get(splitThreadsAtom),
 }));
 
-export function useThreadSplit() {
-  return useAtomValue(threadSplitAtom);
+export function useSavedPanes() {
+  return useAtomValue(savedPanesAtom);
 }
 
-export function setStacked(stacked: boolean) {
-  appAtomRegistry.set(preferStackedAtom, stacked);
+export function useThreadSplit(main: ScopedThreadRef | null) {
+  const split = useAtomValue(threadSplitAtom);
+  const panes = useSavedPanes();
+  return main ? openSplit(split, panes, main) : split;
+}
+
+function readSplit(main: ScopedThreadRef) {
+  return openSplit(appAtomRegistry.get(threadSplitAtom), appAtomRegistry.get(savedPanesAtom), main);
+}
+
+const readPane = (ref: ScopedThreadRef) => findPane(appAtomRegistry.get(savedPanesAtom), ref);
+
+/** A pane sits in one group, so its chats join the first of `threads` that has a group. */
+function groupPane(threads: readonly ScopedThreadRef[]) {
+  const shells = threads.flatMap((ref) => readThreadShell(ref) ?? []);
+  const group = shells.find((shell) => shell.group)?.group;
+  if (!group) return;
+  for (const shell of shells) {
+    if (shell.group?.id === group.id || !readEnvironmentThreadGroupsEnabled(shell.environmentId))
+      continue;
+    void runAtomCommand(appAtomRegistry, threadEnvironment.setGroup, {
+      environmentId: shell.environmentId,
+      input: { threadId: shell.id, group, expectedGroup: shell.group ?? null },
+    });
+  }
+}
+
+/** Saves `threads`, in screen order, as a pane in the group of `main`. */
+export function savePane(
+  main: ScopedThreadRef,
+  threads: readonly ScopedThreadRef[],
+  name: string,
+  stacked = false,
+) {
+  const id = randomUUID();
+  updatePanes((panes) => putPane(panes, { id, name, threads, stacked, collapsed: false }));
+  appAtomRegistry.set(splitThreadsAtom, []);
+  groupPane([main, ...threads]);
+  return id;
+}
+
+/** The pane whose sidebar heading opens as a name field, right after the sidebar made it. */
+export const unnamedPaneAtom = Atom.make<string | null>(null).pipe(Atom.keepAlive);
+
+export function newSidebarPane(threads: readonly ScopedThreadRef[], name: string) {
+  const [main] = threads;
+  if (main) appAtomRegistry.set(unnamedPaneAtom, savePane(main, threads, name));
+}
+
+/** What the sidebar menu offers for `ref`: its pane, and the panes it can go to. */
+export function readPaneChoices(ref: ScopedThreadRef) {
+  const own = readPane(ref);
+  return {
+    inPane: own !== undefined,
+    panes: appAtomRegistry
+      .get(savedPanesAtom)
+      .filter((pane) => pane !== own)
+      .map(({ id, name, threads }) => ({ id, name, full: threads.length >= MAX_SPLIT_CHATS })),
+  };
+}
+
+export function addToPane(id: string, ref: ScopedThreadRef) {
+  const pane = appAtomRegistry.get(savedPanesAtom).find((item) => item.id === id);
+  if (!pane || pane.threads.length >= MAX_SPLIT_CHATS) return;
+  const threads = [...pane.threads, ref];
+  updatePanes((panes) => putPane(panes, { ...pane, threads }));
+  groupPane(threads);
+}
+
+export function updatePane(
+  id: string,
+  change: Partial<Pick<SavedPane, "name" | "stacked" | "collapsed">>,
+) {
+  updatePanes((panes) => panes.map((pane) => (pane.id === id ? { ...pane, ...change } : pane)));
+}
+
+/** Forgets the pane. Its chats stay. */
+export function removePane(id: string) {
+  updatePanes((panes) => panes.filter((pane) => pane.id !== id));
+}
+
+export function setStacked(main: ScopedThreadRef, stacked: boolean) {
+  const pane = readPane(main);
+  if (pane) updatePane(pane.id, { stacked });
+  else appAtomRegistry.set(preferStackedAtom, stacked);
 }
 
 export function splitCandidate(other: ScopedThreadRef, fallback = false) {
@@ -41,7 +154,7 @@ export function splitCandidate(other: ScopedThreadRef, fallback = false) {
 
 export function canOpenSplit(main: ScopedThreadRef, other: ScopedThreadRef, fromSearch = false) {
   return (
-    canSplitWith(appAtomRegistry.get(threadSplitAtom), main, other) &&
+    canSplitWith(readSplit(main), main, other) &&
     splitCandidate(other, fromSearch) &&
     readEnvironment(other.environmentId)?.connection.phase === "connected" &&
     !isThreadPoppedOut(main) &&
@@ -50,21 +163,37 @@ export function canOpenSplit(main: ScopedThreadRef, other: ScopedThreadRef, from
 }
 
 export function splitDropLayout(main: ScopedThreadRef, target: HTMLElement, y: number) {
-  const { stacked, canSwitch, peers } = splitLayout(appAtomRegistry.get(threadSplitAtom), main);
+  const { stacked, canSwitch, peers } = splitLayout(readSplit(main), main);
   if (!canSwitch || peers.length) return { stacked, canSwitch: false };
   const { top, height } = target.getBoundingClientRect();
   return { stacked: y > top + (height * 2) / 3, canSwitch: true };
 }
 
 export function splitWith(main: ScopedThreadRef, other: ScopedThreadRef) {
-  appAtomRegistry.set(
-    splitThreadsAtom,
-    addSplit(appAtomRegistry.get(threadSplitAtom), main, other),
-  );
+  const threads = addSplit(readSplit(main), main, other);
+  const pane = readPane(main);
+  if (!pane) {
+    appAtomRegistry.set(splitThreadsAtom, threads);
+    return;
+  }
+  updatePanes((panes) => putPane(panes, { ...pane, threads }));
+  groupPane([main, ...threads]);
 }
 
-export function closeSplit(ref: ScopedThreadRef) {
-  appAtomRegistry.update(splitThreadsAtom, (threads) => removeSplit(threads, ref));
+/** Closes `ref` in the split `main` shows. */
+export function closeSplit(main: ScopedThreadRef, ref: ScopedThreadRef) {
+  const pane = readPane(main);
+  if (!pane) {
+    appAtomRegistry.update(splitThreadsAtom, (threads) => removeSplit(threads, ref));
+    return;
+  }
+  const key = scopedThreadKey(ref);
+  updatePanes((panes) =>
+    putPane(panes, {
+      ...pane,
+      threads: pane.threads.filter((item) => scopedThreadKey(item) !== key),
+    }),
+  );
 }
 
 export function exitSplit() {

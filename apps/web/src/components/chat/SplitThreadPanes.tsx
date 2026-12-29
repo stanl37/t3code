@@ -41,7 +41,7 @@ export function SplitThreadPanes({
   children: ReactNode;
 }) {
   const gt = useGT();
-  const split = useThreadSplit();
+  const split = useThreadSplit(main);
   const layout = main ? splitLayout(split, main) : null;
   return (
     <div
@@ -50,9 +50,16 @@ export function SplitThreadPanes({
       className={`group/split relative flex min-h-0 min-w-0 flex-1 ${layout?.stacked ? "flex-col" : ""}`}
     >
       {children}
-      {layout?.visible.map((ref) => (
-        <SplitThread key={scopedThreadKey(ref)} threadRef={ref} stacked={layout.stacked} />
-      ))}
+      {main &&
+        layout?.visible.map((ref, index) => (
+          <SplitThread
+            key={scopedThreadKey(ref)}
+            main={main}
+            threadRef={ref}
+            stacked={layout.stacked}
+            before={index < layout.before}
+          />
+        ))}
       {layout?.canAdd ? (
         <div
           role="status"
@@ -81,12 +88,17 @@ export function SplitThreadPanes({
 }
 
 export function SplitThread({
+  main,
   threadRef,
   stacked,
+  before,
   onSelect,
 }: {
+  main: ScopedThreadRef;
   threadRef: ScopedThreadRef;
   stacked?: boolean;
+  /** This chat sits before the main one, which comes first in the DOM. */
+  before?: boolean;
   /** In the picker only the header is shown, including for panes that no longer fit. */
   onSelect?: () => void;
 }) {
@@ -105,7 +117,7 @@ export function SplitThread({
     <SubagentPaneHeader
       title={title}
       onOpenInMainView={unavailable ? undefined : open}
-      onClose={() => closeSplit(threadRef)}
+      onClose={() => closeSplit(main, threadRef)}
     />
   );
   if (onSelect) return header;
@@ -113,7 +125,7 @@ export function SplitThread({
     <section
       data-side-chat-pane
       aria-label={title}
-      className={`relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-border ${stacked ? "border-t" : "border-l"}`}
+      className={`relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-border ${before ? `-order-1 ${stacked ? "border-b" : "border-r"}` : stacked ? "border-t" : "border-l"}`}
     >
       {header}
       {unavailable ? null : <EmbeddedThread threadRef={threadRef} />}

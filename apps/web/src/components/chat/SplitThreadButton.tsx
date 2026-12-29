@@ -5,20 +5,31 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import { threadLinkMatcher } from "@t3tools/client-runtime/thread-link-picker";
+import { findPane, type SavedPane } from "@t3tools/client-runtime/state/saved-panes";
 import { splitCandidates, splitLayout } from "@t3tools/client-runtime/state/thread-split";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { T, useGT } from "gt-react";
 import { Columns2Icon, MessageSquareIcon, Rows2Icon } from "lucide-react";
 import { useState } from "react";
 
-import { usePaletteThreadShells, useProjects } from "../../state/entities";
+import { usePaletteThreadShells, useProjects, useQuietThreadShell } from "../../state/entities";
 import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "../../state/environments";
 import { useThreadSearch } from "../../state/queries";
 import { textDirection } from "../../textDirection";
 import { useThreadPopoutStore } from "../../threadPopoutStore";
-import { exitSplit, setStacked, splitWith, useThreadSplit } from "../../threadSplitStore";
+import {
+  exitSplit,
+  removePane,
+  savePane,
+  setStacked,
+  splitWith,
+  updatePane,
+  useSavedPanes,
+  useThreadSplit,
+} from "../../threadSplitStore";
 import { Button } from "../ui/button";
 import { Command, CommandInput, CommandItem, CommandList } from "../ui/command";
+import { Input } from "../ui/input";
 import { PickerRowContent } from "../ui/picker-row-content";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -28,9 +39,10 @@ import { SplitThread } from "./SplitThreadPanes";
 export function SplitThreadButton({ main }: { main: ScopedThreadRef }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
-  const split = useThreadSplit();
+  const split = useThreadSplit(main);
+  const pane = findPane(useSavedPanes(), main);
   const { peers, canAdd, canSwitch, stacked } = splitLayout(split, main);
-  if (!canAdd && peers.length === 0) return null;
+  if (!canAdd && peers.length === 0 && !pane) return null;
   const label = gt`Split view`;
   const close = () => setOpen(false);
   return (
@@ -55,7 +67,7 @@ export function SplitThreadButton({ main }: { main: ScopedThreadRef }) {
               aria-label={label}
               value={[stacked ? "stacked" : "columns"]}
               onValueChange={([next]) => {
-                if (next) setStacked(next === "stacked");
+                if (next) setStacked(main, next === "stacked");
               }}
             >
               <Toggle value="columns">
@@ -70,7 +82,7 @@ export function SplitThreadButton({ main }: { main: ScopedThreadRef }) {
           </div>
         ) : null}
         {peers.map((ref) => (
-          <SplitThread key={scopedThreadKey(ref)} threadRef={ref} onSelect={close} />
+          <SplitThread key={scopedThreadKey(ref)} main={main} threadRef={ref} onSelect={close} />
         ))}
         {canAdd ? (
           <SplitThreadPicker
@@ -81,7 +93,17 @@ export function SplitThreadButton({ main }: { main: ScopedThreadRef }) {
             }}
           />
         ) : null}
-        {peers.length > 0 ? (
+        {pane || peers.length > 0 ? (
+          <SavedPaneForm
+            key={pane?.id ?? "new"}
+            main={main}
+            pane={pane}
+            threads={split.threads}
+            stacked={stacked}
+            onDone={close}
+          />
+        ) : null}
+        {!pane && peers.length > 0 ? (
           <div className="flex justify-end p-1">
             <Button
               variant="ghost-muted"
@@ -97,6 +119,65 @@ export function SplitThreadButton({ main }: { main: ScopedThreadRef }) {
         ) : null}
       </PopoverPopup>
     </Popover>
+  );
+}
+
+/** Names the split and keeps it in the sidebar, or renames the pane it already is. */
+function SavedPaneForm({
+  main,
+  pane,
+  threads,
+  stacked,
+  onDone,
+}: {
+  main: ScopedThreadRef;
+  pane: SavedPane | undefined;
+  threads: readonly ScopedThreadRef[];
+  stacked: boolean;
+  onDone: () => void;
+}) {
+  const gt = useGT();
+  const title = useQuietThreadShell(main)?.title;
+  const [name, setName] = useState(pane?.name ?? "");
+  const submit = () => {
+    const next = name.trim() || pane?.name || title || gt`Untitled pane`;
+    if (pane) updatePane(pane.id, { name: next });
+    else savePane(main, threads, next, stacked);
+    onDone();
+  };
+  return (
+    <form
+      className="flex items-center gap-1.5 border-t border-border p-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}
+    >
+      <Input
+        size="sm"
+        className="min-w-0 flex-1"
+        aria-label={gt`Pane name`}
+        placeholder={pane?.name ?? title ?? gt`Pane name`}
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+      />
+      <Button type="submit" size="xs" disabled={pane !== undefined && name.trim() === pane.name}>
+        {pane ? gt`Rename` : gt`Save pane`}
+      </Button>
+      {pane ? (
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost-muted"
+          onClick={() => {
+            removePane(pane.id);
+            onDone();
+          }}
+        >
+          {gt`Remove pane`}
+        </Button>
+      ) : null}
+    </form>
   );
 }
 

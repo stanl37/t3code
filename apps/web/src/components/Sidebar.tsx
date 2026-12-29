@@ -206,7 +206,18 @@ import {
   threadActionRequiresOperate,
 } from "./threadActionMenu.logic";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
-import { canOpenSplit, splitWith } from "../threadSplitStore";
+import {
+  addToPane,
+  canOpenSplit,
+  closeSplit,
+  newSidebarPane,
+  readPaneChoices,
+  splitCandidate,
+  splitWith,
+  useSavedPanes,
+} from "../threadSplitStore";
+import { adjacentPaneMembers, paneRows } from "@t3tools/client-runtime/state/saved-panes";
+import { MAX_SPLIT_CHATS } from "@t3tools/client-runtime/state/thread-split";
 import { popOutThread } from "../threadPopoutActions";
 import {
   applySidebarThreadDrop,
@@ -602,7 +613,7 @@ function useSidebarThreads(input: {
       ? settledTail.count
       : THREAD_LIST_SETTLED_INITIAL_COUNT;
 
-  const partition = partitionSidebarThreads({
+  const listed = partitionSidebarThreads({
     threads,
     scopedProjectKeys,
     delegatedUnderParent,
@@ -614,6 +625,16 @@ function useSidebarThreads(input: {
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
 
+  const savedPanes = useSavedPanes();
+  const partition = {
+    ...listed,
+    pinnedThreads: adjacentPaneMembers(listed.pinnedThreads, savedPanes),
+    activeThreads:
+      folderGroups === null
+        ? adjacentPaneMembers(listed.activeThreads, savedPanes)
+        : listed.activeThreads,
+    workingThreads: adjacentPaneMembers(listed.workingThreads, savedPanes),
+  };
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
     partition;
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
@@ -744,6 +765,11 @@ function useSidebarThreads(input: {
     settledThreadKeys: new Set(settledThreads.map(threadShellKey)),
     snoozedThreadKeys: new Set(snoozedThreads.map(threadShellKey)),
     sectionByThreadKey,
+    // Snoozed and Settled list chats on their own, and project folders have their own rows.
+    paneRowByKey: paneRows(
+      [pinnedThreads, folderGroups === null ? activeThreads : [], visibleWorkingThreads],
+      savedPanes,
+    ),
     pinnedKeys: pinnedThreads.map(threadShellKey),
     activeKeys: activeThreads.map(threadShellKey),
   };
@@ -1511,6 +1537,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     settledThreadKeys,
     snoozedThreadKeys,
     sectionByThreadKey,
+    paneRowByKey,
     pinnedKeys,
     activeKeys,
   } = useSidebarThreads({
@@ -1547,6 +1574,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       threadKeys: allOrderedThreadKeys,
       settledThreads,
       loadedThreads: threads,
+      paneRowByKey,
     });
   const pinnedByGroup = pinnedThreadsByGroup(threads);
   const groupPinTargets = (outline: Parameters<typeof SidebarThreadGroup>[0]["outline"]) =>
@@ -2525,7 +2553,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       list.flatMap((thread): SidebarListItem[] => {
         const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
         const outline = outlines.get(key);
-        if (!outline) return [{ kind: "thread", key, section }];
+        const paneRow = paneRowByKey.get(key);
+        const paneHides =
+          paneRow?.pane.collapsed === true && !paneRow.first && key !== routeRowThreadKey;
+        if (!outline)
+          return [
+            { kind: "thread", key, section, ...(paneHides ? { hidden: true as const } : {}) },
+          ];
         const group = outline.group.id;
         return [
           ...(outline.members[0] === thread
@@ -2545,7 +2579,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             section,
             group,
             // A collapsed group keeps the open thread's row, so the user can see where they are.
-            ...(outline.collapsed && key !== routeRowThreadKey ? { hidden: true } : {}),
+            ...(paneHides || (outline.collapsed && key !== routeRowThreadKey)
+              ? { hidden: true }
+              : {}),
           },
         ];
       });
@@ -2590,8 +2626,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         : item.section +
           ":" +
           item.key +
-          (item.kind === "thread" && item.group
-            ? ":" + item.group + (item.hidden ? ":hidden" : "")
+          (item.kind === "thread" && (item.group || item.hidden)
+            ? ":" + (item.group ?? "") + (item.hidden ? ":hidden" : "")
             : item.kind === "group" && item.collapsed
               ? ":collapsed"
               : ""),
@@ -3162,6 +3198,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     messages,
                   )
                 : []),
+              ...(count >= 2 && count <= MAX_SPLIT_CHATS
+                ? [{ id: "save-pane", label: gt`Save as pane` }]
+                : []),
             ],
             [
               {
@@ -3177,6 +3216,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ),
       );
       if (clicked._tag === "Failure" || clicked.value === null) return;
+      if (clicked.value === "save-pane") {
+        const refs = selectedThreads.map((thread) =>
+          scopeThreadRef(thread.environmentId, thread.id),
+        );
+        newSidebarPane(refs, selectedThreads[0]!.title);
+        void navigateToThread(refs[0]!);
+        return;
+      }
       const actionTargets =
         clicked.value === "unpin"
           ? pinnedSelectedThreads
@@ -3459,6 +3506,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 isPoppedOut: wasPoppedOut,
                 canSplit:
                   routeTarget?.kind === "server" && canOpenSplit(routeTarget.threadRef, threadRef),
+                ...(splitCandidate(threadRef) ? { pane: readPaneChoices(threadRef) } : {}),
                 ...(threadKey === routeThreadKey
                   ? { shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command) }
                   : {}),
@@ -3498,7 +3546,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           if (preset) attemptSnooze(threadRef, preset);
           return;
         }
+        if (clicked.value.startsWith("pane:")) {
+          addToPane(clicked.value.slice("pane:".length), threadRef);
+          return;
+        }
         switch (clicked.value) {
+          case "pane":
+            newSidebarPane([threadRef], thread.title);
+            return;
+          case "unpane":
+            closeSplit(threadRef, threadRef);
+            return;
           case "group":
             openThreadGroupDialog({ kind: "add", threads: [thread] });
             return;
@@ -4076,15 +4134,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const isCard =
                         section === "active" || section === "pinned" || section === "working";
                       const outline = outlines.get(threadKey);
-                      const rowVariant = outline
-                        ? "outline"
-                        : folderRow
-                          ? folderRowsMultiline
-                            ? "folder-multiline"
-                            : "folder"
-                          : isCard
-                            ? "card"
-                            : "slim";
+                      // A collapsed group's open row stands alone, without its pane.
+                      const paneRow = outline?.collapsed ? undefined : paneRowByKey.get(threadKey);
+                      const rowVariant =
+                        outline || paneRow
+                          ? "outline"
+                          : folderRow
+                            ? folderRowsMultiline
+                              ? "folder-multiline"
+                              : "folder"
+                            : isCard
+                              ? "card"
+                              : "slim";
                       return (
                         <MemoSortableThreadRow
                           key={threadKey}
@@ -4108,6 +4169,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               : null
                           }
                           activeGroup={outline?.active}
+                          pane={paneRow}
+                          paneOnly={paneRow !== undefined && outline === undefined}
                           groupTint={
                             groupTintEnabled ? groupIconColor(outline?.group.icon) : undefined
                           }

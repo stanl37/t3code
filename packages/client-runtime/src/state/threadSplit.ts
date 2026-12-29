@@ -6,9 +6,9 @@ import { scopedThreadKey, scopeThreadRef } from "../environment/scoped.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import { filterSearchableThreads } from "./threadSearch.ts";
 
-const MIN_CHAT_WIDTH = 440;
+const MIN_CHAT_WIDTH = 300;
 const MIN_CHAT_HEIGHT = 320;
-const MAX_CHATS = 4;
+export const MAX_SPLIT_CHATS = 4;
 
 export const splitThreadsAtom = Atom.make<readonly ScopedThreadRef[]>([]).pipe(Atom.keepAlive);
 
@@ -22,18 +22,17 @@ export interface ThreadSplit {
 
 export function splitCapacity(width: number, height: number) {
   return {
-    columns: Math.max(1, Math.min(MAX_CHATS, Math.floor(width / MIN_CHAT_WIDTH))),
+    columns: Math.max(1, Math.min(MAX_SPLIT_CHATS, Math.floor(width / MIN_CHAT_WIDTH))),
     canStack: width >= MIN_CHAT_WIDTH && height >= 2 * MIN_CHAT_HEIGHT,
   };
 }
 
-// The current route owns the first pane. Switching to another member promotes it,
+// The current route is the main chat. Switching to another member keeps every chat in place,
 // while opening an unrelated thread leaves the group intact for the return trip.
 export function splitLayout(split: ThreadSplit, main: ScopedThreadRef) {
   const key = scopedThreadKey(main);
-  const peers = split.threads.some((ref) => scopedThreadKey(ref) === key)
-    ? split.threads.filter((ref) => scopedThreadKey(ref) !== key)
-    : [];
+  const position = split.threads.findIndex((ref) => scopedThreadKey(ref) === key);
+  const peers = position === -1 ? [] : split.threads.filter((_, index) => index !== position);
   const { columns, canStack } = split.capacity;
   const canSwitch = canStack && columns > 1 && peers.length <= 1;
   const stacked = canStack && (columns === 1 || (canSwitch && split.preferStacked));
@@ -43,6 +42,8 @@ export function splitLayout(split: ThreadSplit, main: ScopedThreadRef) {
     stacked,
     canSwitch,
     visible: peers.slice(0, count - 1),
+    /** How many of the visible peers sit before the main chat. */
+    before: Math.min(Math.max(position, 0), count - 1),
     canAdd: peers.length + 1 < count,
   };
 }
@@ -70,7 +71,7 @@ export function canSplitWith(split: ThreadSplit, main: ScopedThreadRef, other: S
 
 export function addSplit(split: ThreadSplit, main: ScopedThreadRef, other: ScopedThreadRef) {
   return canSplitWith(split, main, other)
-    ? [main, ...splitLayout(split, main).peers, other]
+    ? [...(splitLayout(split, main).peers.length > 0 ? split.threads : [main]), other]
     : split.threads;
 }
 

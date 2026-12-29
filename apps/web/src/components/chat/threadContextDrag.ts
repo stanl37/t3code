@@ -113,7 +113,7 @@ export function dropThreadContext(
   if (!drop || threads.length === 0) return false;
   if (drop.split) {
     const { main, other, stacked, canSwitch } = drop.split;
-    if (canSwitch) setStacked(stacked);
+    if (canSwitch) setStacked(main, stacked);
     splitWith(main, scopeThreadRef(other.environmentId, other.threadId));
   } else {
     drop.target.dispatchEvent(new CustomEvent(THREAD_CONTEXT_DROP_EVENT, { detail: threads }));

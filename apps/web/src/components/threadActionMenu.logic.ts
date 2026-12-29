@@ -24,6 +24,7 @@ export type ThreadActionMenuId =
   | `snooze:${string}`
   | "unsnooze"
   | GroupMenuId
+  | PaneMenuId
   | "rename"
   | "regenerate-title"
   | "mark-unread"
@@ -42,6 +43,9 @@ export type ThreadActionMenuId =
 
 /** `group` opens the dialog. `group:<id>` joins that group. `groups` is the submenu itself. */
 export type GroupMenuId = "groups" | "group" | `group:${string}` | "ungroup";
+
+/** `pane` starts a pane with the thread. `pane:<id>` joins that one. `panes` is the submenu itself. */
+export type PaneMenuId = "panes" | "pane" | `pane:${string}` | "unpane";
 
 export type DraftActionMenuId =
   | "copy"
@@ -159,6 +163,11 @@ export type SidebarThreadMenuState = Omit<
   /** Delete asks first only while the confirm setting is on, so only then does it read Delete…. */
   readonly confirmsDelete: boolean;
   readonly canSplit?: boolean;
+  /** Absent for a thread that cannot be in a pane. `panes` leaves out the thread's own. */
+  readonly pane?: {
+    readonly inPane: boolean;
+    readonly panes: ReadonlyArray<{ readonly id: string; readonly name: string; full: boolean }>;
+  };
 };
 
 /**
@@ -430,6 +439,30 @@ export function buildSidebarThreadMenuItems(
           },
           ...(state.grouped
             ? [{ id: "ungroup" as const, label: resolve(msg("Remove from group")) }]
+            : []),
+        ]
+      : []),
+    ...(state.pane
+      ? [
+          {
+            id: "panes" as const,
+            label: state.pane.inPane ? resolve(msg("Move to pane")) : resolve(msg("Add to pane")),
+            children: [
+              ...state.pane.panes.map((pane) => ({
+                id: `pane:${pane.id}` as const,
+                label: pane.name,
+                disabled: pane.full,
+                ...(pane.full ? { detail: resolve(msg("Full")) } : {}),
+              })),
+              {
+                id: "pane" as const,
+                label: resolve(msg("New pane")),
+                separatorBefore: state.pane.panes.length > 0,
+              },
+            ],
+          },
+          ...(state.pane.inPane
+            ? [{ id: "unpane" as const, label: resolve(msg("Remove from pane")) }]
             : []),
         ]
       : []),
