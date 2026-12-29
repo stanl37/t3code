@@ -40,7 +40,7 @@ const make = Effect.gen(function* () {
   const settings = yield* DesktopAppSettings.DesktopAppSettings;
   const dialog = yield* ElectronDialog.ElectronDialog;
   const window = yield* DesktopWindow.DesktopWindow;
-  const reload = window.runMainContentsCommand("forceReload");
+  const reload = window.reloadAll;
   const watcher = yield* FiberHandle.make<void>();
   const switches = yield* Semaphore.make(1);
   const listeners = new Set<() => void>();

@@ -14,6 +14,9 @@ export const OPEN_SYSTEM_SETTINGS_CHANNEL = "desktop:open-system-settings";
 export const PROBE_REMOTE_EDITORS_CHANNEL = "desktop:probe-remote-editors";
 export const MENU_ACTION_CHANNEL = "desktop:menu-action";
 export const PASTE_AS_TEXT_CHANNEL = "desktop:paste-as-text";
+export const OPEN_WINDOW_CHANNEL = "desktop:open-window";
+/** Passed to an extra app window's preload. */
+export const EXTRA_WINDOW_ARGUMENT = "--t3code-extra-window";
 export const REVEAL_WINDOW_CHANNEL = "desktop:reveal-window";
 export const ALLOW_THREAD_POPOUT_CHANNEL = "desktop:allow-thread-popout";
 export const REVEAL_THREAD_POPOUT_CHANNEL = "desktop:reveal-thread-popout";

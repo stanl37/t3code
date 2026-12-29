@@ -2,12 +2,12 @@ import { assert, describe, it } from "@effect/vitest";
 
 import {
   stripDesktopOriginHeaders,
-  type MainWindowRequestHeaderPolicy,
+  type AppWindowRequestHeaderPolicy,
 } from "./RemoteRequestHeaders.ts";
 
-const packagedPolicy: MainWindowRequestHeaderPolicy = {
+const packagedPolicy: AppWindowRequestHeaderPolicy = {
   desktopOrigin: "t3code://app",
-  mainWebContentsId: 42,
+  webContentsIds: new Set([42]),
   clerkFrontendApiHostname: "clerk.t3.codes",
   isDevelopment: false,
 };

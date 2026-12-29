@@ -3,6 +3,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 import type * as Electron from "electron";
 import { beforeEach, vi } from "vite-plus/test";
@@ -109,6 +110,42 @@ describe("ElectronWindow", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("follows the app window last used that is still on screen", () =>
+    Effect.gen(function* () {
+      const appWindow = (id: number) => {
+        const listeners = new Map<string, () => void>();
+        const state = { visible: true, destroyed: false };
+        const window = {
+          webContents: { id },
+          isDestroyed: () => state.destroyed,
+          isVisible: () => state.visible,
+          isMinimized: () => false,
+          on: (event: string, listener: () => void) => listeners.set(event, listener),
+          once: (event: string, listener: () => void) => listeners.set(event, listener),
+        } as unknown as Electron.BrowserWindow;
+        return { window, state, emit: (event: string) => listeners.get(event)?.() };
+      };
+      const electronWindow = yield* ElectronWindow.ElectronWindow;
+      const main = appWindow(1);
+      const extra = appWindow(2);
+      yield* electronWindow.setMain(main.window);
+      yield* electronWindow.addAppWindow(extra.window);
+
+      main.emit("focus");
+      assert.strictEqual(Option.getOrUndefined(yield* electronWindow.recentAppWindow), main.window);
+      main.state.visible = false;
+      assert.strictEqual(
+        Option.getOrUndefined(yield* electronWindow.recentAppWindow),
+        extra.window,
+      );
+
+      extra.state.destroyed = true;
+      extra.emit("closed");
+      assert.isTrue(Option.isNone(yield* electronWindow.appWindowForSender(2)));
+      assert.strictEqual(Option.getOrUndefined(yield* electronWindow.recentAppWindow), main.window);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   // regression: #65664 quitting dropped the text typed just before it
   it.effect("lets the main page unload before destroying windows, but not forever", () =>
     Effect.gen(function* () {
@@ -116,6 +153,7 @@ describe("ElectronWindow", () => {
       let answerClose: (() => void) | undefined;
       const main = {
         isDestroyed: () => false,
+        on: () => {},
         once: (_event: "closed", listener: () => void) => {
           answerClose = listener;
         },

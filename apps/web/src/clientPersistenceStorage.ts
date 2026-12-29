@@ -24,8 +24,21 @@ export function writeBrowserClientSettings(settings: ClientSettings): void {
   setLocalStorageItem(CLIENT_SETTINGS_STORAGE_KEY, settings, ClientSettingsSchema);
 }
 
-/** Storage events fire only for other tabs' writes; a null key means storage was cleared. */
-export function subscribeBrowserClientSettingsWrites(onChange: () => void): () => void {
+// The desktop app keeps settings in a file, whose writes fire no storage event in its other windows.
+const desktopSettingsChannel =
+  typeof BroadcastChannel === "undefined"
+    ? undefined
+    : new BroadcastChannel(CLIENT_SETTINGS_STORAGE_KEY);
+
+export function announceDesktopClientSettingsWrite(): void {
+  // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel is scoped to the origin
+  desktopSettingsChannel?.postMessage(null);
+}
+
+/**
+ * Reports writes from other tabs and windows only. A null storage key means storage was cleared.
+ */
+export function subscribeOtherWindowClientSettingsWrites(onChange: () => void): () => void {
   if (!hasWindow()) {
     return () => undefined;
   }
@@ -36,5 +49,9 @@ export function subscribeBrowserClientSettingsWrites(onChange: () => void): () =
   };
   const target = window;
   target.addEventListener("storage", handleStorage);
-  return () => target.removeEventListener("storage", handleStorage);
+  desktopSettingsChannel?.addEventListener("message", onChange);
+  return () => {
+    target.removeEventListener("storage", handleStorage);
+    desktopSettingsChannel?.removeEventListener("message", onChange);
+  };
 }

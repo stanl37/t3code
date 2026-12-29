@@ -66,6 +66,10 @@ const dispatchMenuAction = Effect.fn("desktop.menu.dispatchMenuAction")(function
   });
 });
 
+const openWindow = Effect.gen(function* () {
+  yield* (yield* DesktopWindow.DesktopWindow).openWindow;
+});
+
 const zoomMainWindow = Effect.fn("desktop.menu.zoomMainWindow")(function* (
   direction: DesktopWindow.MainWindowZoomDirection,
 ): Effect.fn.Return<void, never, DesktopWindow.DesktopWindow> {
@@ -197,7 +201,7 @@ const handleCheckForUpdatesMenuClick = Effect.gen(function* () {
 
   // Opening a window before backend confirmation can strand it on failed auth bootstrap.
   const desktopWindow = yield* DesktopWindow.DesktopWindow;
-  yield* desktopWindow.activate;
+  yield* desktopWindow.activateRecent;
   yield* checkForUpdatesFromMenu;
 }).pipe(Effect.withSpan("desktop.menu.handleCheckForUpdatesClick"));
 
@@ -241,6 +245,9 @@ export const make = Effect.gen(function* () {
 
     const checkForUpdatesClick = () => {
       runMenuEffect("check-for-updates", handleCheckForUpdatesMenuClick);
+    };
+    const newWindowClick = () => {
+      runMenuEffect("new-window", openWindow);
     };
     const settingsClick = () => {
       runMenuEffect("open-settings", dispatchMenuAction("open-settings"));
@@ -302,6 +309,9 @@ export const make = Effect.gen(function* () {
       {
         label: m(msg({ context: "menu bar title" })`File`),
         submenu: [
+          // No accelerator: the renderer already binds every Cmd/Ctrl+N chord to a new thread.
+          { label: m(msg("New Window")), click: newWindowClick },
+          { type: "separator" },
           ...(environment.platform === "darwin"
             ? []
             : [

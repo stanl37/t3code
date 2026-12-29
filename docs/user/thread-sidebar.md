@@ -144,7 +144,16 @@ In the desktop app, enable **Settings → Labs → Thread pop-out windows**. The
 - When you follow a link to another thread from a pop-out, its own window comes forward if it has one. Otherwise, the thread opens in the main window. A quote takes you to the quoted text in the window that shows it.
 - New threads, Settings, and the command palette open in the main window. The pop-out stays open.
 - A browser tab that the desktop app hosts stays in the main window. Its tab in the pop-out offers **Return to main window to view browser**. Side chats and other threads opened as right-panel tabs show again when the thread returns.
-- Pop-outs close with the main window.
+- Pop-outs close with the window they were opened from.
+
+## Work in several windows
+
+In the desktop app, choose **File → New Window**, or run **New window** from the command palette. On Windows and Linux, press **Alt** to show the menu. Each window has its own thread list, open thread, and panels, so you can work on different projects side by side. On the web, open T3 Code in another browser tab or window instead.
+
+- All windows share your threads, drafts, settings, and connections.
+- Notifications, captures, and links from other apps go to the main window, which is the one that opened first. If you close it while others are open, it keeps handling these in the background. **New Window** brings it back.
+- Browser tabs hosted by the main window stay there. Other windows show tabs that run on the environment, as the web app does.
+- Quitting closes every window. The next launch opens one.
 
 ## Side chats
 

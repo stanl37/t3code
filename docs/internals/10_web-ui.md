@@ -145,6 +145,23 @@ The code runs in one window and the nodes live in another, so:
   webview that moves. `BrowserSurfaceSlot` does not present it in a pop-out; it offers the way
   back instead.
 
+## Extra app windows
+
+**New Window** in the desktop app opens a second client, not a pop-out: its own renderer, router and
+connections, like another browser tab. Anything two tabs can do at once, two windows can.
+
+Some native work has one host, and that is always the main window: browser webviews, web links, app
+activation, captures and notifications. An extra window's bridge leaves out `preview`, `webLinks`
+and `appActivation`, so the web code takes the same path as in a browser. Test for the bridge
+member, not `isElectron`, when code needs one of them.
+
+Nothing moves those jobs to another window. Webviews are destroyed when they move, and a second host
+would take over the first one's tabs. So the main window hides when it is closed before the extra
+windows, and closes with the last of them.
+
+Desktop IPC acts on the window that sent it. In the main process, use `recentAppWindow` for what
+follows the user, such as menu commands and prompts, and `main` for what only the main window hosts.
+
 ## React Compiler
 
 The compiler memoizes a component or hook only when it can prove the code follows React's rules.

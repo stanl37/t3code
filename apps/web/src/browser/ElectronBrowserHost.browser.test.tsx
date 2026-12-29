@@ -5,7 +5,7 @@ import type { PreviewSessionSnapshot } from "@t3tools/contracts/preview";
 import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@t3tools/contracts/settings";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { act, fakeTimers, render } from "../../test/render";
+import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 
 const mocks = vi.hoisted(() => ({
   getClientSettings: vi.fn<() => Promise<ClientSettings | null>>(),
@@ -82,8 +82,10 @@ function setup(): Disposable {
     webPreferences: "contextIsolation=yes",
     preloadUrl: null,
   });
+  const bridge = stubGlobal("desktopBridge", { preview: {}, getWindowZoomFactor: () => 1 });
   return {
     [Symbol.dispose]() {
+      bridge[Symbol.dispose]();
       resetPreviewStateForTests();
       __resetClientSettingsPersistenceForTests();
     },

@@ -229,20 +229,21 @@ export const listen: Effect.Effect<
     }
   });
 
+  const appOnScreen = Effect.map(electronWindow.appWindows, (windows) =>
+    windows.some((window) => window.isVisible()),
+  );
+
   const show = Effect.fn("desktop.startupRecovery.show")(
     function* () {
       if (yield* Ref.get(quitting)) return;
       // A visible boot shell still needs recovery if the backend has never started.
-      const main = yield* electronWindow.main;
       if (
         backendHasStarted &&
         !Option.exists(
           yield* Ref.get(failureRef),
           (failure) => failure.kind === "incompatible-database",
         ) &&
-        Option.isSome(main) &&
-        !main.value.isDestroyed() &&
-        main.value.isVisible()
+        (yield* appOnScreen)
       )
         return;
       const existing = yield* Ref.get(windowRef);
@@ -301,8 +302,7 @@ export const listen: Effect.Effect<
 
   const closeWhenMainReady = Effect.gen(function* () {
     if ((yield* SubscriptionRef.get(primaryBackendStartup))._tag !== "Ready") return;
-    const main = yield* electronWindow.main;
-    if (Option.isSome(main) && !main.value.isDestroyed() && main.value.isVisible()) yield* close;
+    if (yield* appOnScreen) yield* close;
   });
 
   yield* electronApp.on(

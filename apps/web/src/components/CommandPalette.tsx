@@ -1682,6 +1682,17 @@ function OpenCommandPaletteDialog(props: {
   }
 
   const desktopBridge = window.desktopBridge;
+  if (desktopBridge?.openWindow) {
+    const { openWindow } = desktopBridge;
+    actionItems.push({
+      kind: "action",
+      value: "action:new-window",
+      searchTerms: ["new window", "open window", "another window", "second window"],
+      title: gt`New window`,
+      icon: <AppWindowIcon className={ITEM_ICON_CLASS} />,
+      run: () => openWindow(),
+    });
+  }
   if (desktopBridge?.chooseCustomFrontend && desktopBridge.restoreBundledFrontend) {
     const { chooseCustomFrontend, restoreBundledFrontend } = desktopBridge;
     actionItems.push({

@@ -44,7 +44,7 @@ export const make = Effect.gen(function* () {
 
   const activate = () => {
     void runPromise(
-      desktopWindow.activate.pipe(
+      desktopWindow.activateRecent.pipe(
         Effect.catchCause((cause) => logWarning("failed to focus the desktop window", { cause })),
       ),
     );
@@ -129,13 +129,13 @@ export const make = Effect.gen(function* () {
     if (tray === null) return;
     yield* Ref.set(state.closeToTray, false);
     yield* destroyTray;
-    const mainWindow = yield* electronWindow.currentMainOrFirst;
+    const recentWindow = yield* electronWindow.recentAppWindow;
     if (
-      Option.isSome(mainWindow) &&
-      !mainWindow.value.isDestroyed() &&
-      !mainWindow.value.isVisible()
+      Option.isSome(recentWindow) &&
+      !recentWindow.value.isDestroyed() &&
+      !recentWindow.value.isVisible()
     ) {
-      yield* desktopWindow.activate.pipe(
+      yield* desktopWindow.activateRecent.pipe(
         Effect.catchCause((cause) =>
           logWarning("failed to reveal the hidden desktop window", { cause }),
         ),

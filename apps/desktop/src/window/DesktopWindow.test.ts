@@ -28,7 +28,10 @@ vi.mock("electron", async (importOriginal) => ({
         bounds: { x: 0, y: 0, width: 1920, height: 1080 },
       },
     ]),
-    getDisplayMatching: vi.fn(() => ({ workAreaSize: { width: 1024, height: 1040 } })),
+    getDisplayMatching: vi.fn(() => ({
+      workArea: { x: 0, y: 0, width: 1920, height: 1080 },
+      workAreaSize: { width: 1024, height: 1040 },
+    })),
   },
 }));
 
@@ -52,7 +55,11 @@ import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import { QUIT_SHORTCUT_CHANNEL, SNAP_SHOT_EVENT_CHANNEL } from "../ipc/channels.ts";
+import {
+  EXTRA_WINDOW_ARGUMENT,
+  QUIT_SHORTCUT_CHANNEL,
+  SNAP_SHOT_EVENT_CHANNEL,
+} from "../ipc/channels.ts";
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 import { QUIT_HOLD_DURATION_MS } from "./QuitHold.ts";
@@ -252,6 +259,8 @@ const desktopWindowBoundsEquivalence = Schema.toEquivalence(
 
 function layerTest(input: {
   readonly window: Electron.BrowserWindow;
+  /** Windows created after `window`, in order. */
+  readonly extraWindows?: Electron.BrowserWindow[];
   readonly createCount: Ref.Ref<number>;
   readonly mainWindow: Ref.Ref<Option.Option<Electron.BrowserWindow>>;
   readonly createdWindowOptions?: Electron.BrowserWindowConstructorOptions[];
@@ -317,14 +326,20 @@ function layerTest(input: {
     useWindowsForLaunch: Effect.die("unexpected WSL Windows fallback"),
   } satisfies DesktopAppSettings.DesktopAppSettings["Service"]);
 
+  let appWindows: Electron.BrowserWindow[] = [];
+  const addAppWindow = (window: Electron.BrowserWindow) =>
+    Effect.sync(() => {
+      appWindows = [window, ...appWindows];
+    });
+  const liveAppWindows = Effect.sync(() => appWindows.filter((window) => !window.isDestroyed()));
   const layerElectronWindow = Layer.succeed(ElectronWindow.ElectronWindow, {
     create: (options) =>
       Effect.sync(() => {
         input.createdWindowOptions?.push(options);
       }).pipe(
-        Effect.andThen(Ref.update(input.createCount, (count) => count + 1)),
-        Effect.andThen(input.onWindowCreate ?? Effect.void),
-        Effect.as(input.window),
+        Effect.andThen(Ref.getAndUpdate(input.createCount, (count) => count + 1)),
+        Effect.tap(() => input.onWindowCreate ?? Effect.void),
+        Effect.map((created) => input.extraWindows?.[created - 1] ?? input.window),
       ),
     main: Ref.get(input.mainWindow),
     currentMainOrFirst: Ref.get(input.mainWindow).pipe(
@@ -334,7 +349,16 @@ function layerTest(input: {
       input.focusedWindow === undefined
         ? Ref.get(input.mainWindow)
         : Effect.succeedSome(input.focusedWindow),
-    setMain: (window) => Ref.set(input.mainWindow, Option.some(window)),
+    appWindows: liveAppWindows,
+    recentAppWindow: Effect.gen(function* () {
+      const recent = (yield* liveAppWindows).find((window) => window.isVisible());
+      return recent === undefined ? yield* Ref.get(input.mainWindow) : Option.some(recent);
+    }),
+    appWindowForSender: () => Effect.succeedNone,
+    addAppWindow,
+    markAppWindowUsed: () => Effect.void,
+    setMain: (window) =>
+      Ref.set(input.mainWindow, Option.some(window)).pipe(Effect.andThen(addAppWindow(window))),
     clearMain: () => Ref.set(input.mainWindow, Option.none()),
     prepareReveal: () => Effect.succeed(false),
     reveal: (window) => Effect.sync(() => input.onReveal?.(window)),
@@ -1007,6 +1031,52 @@ describe("DesktopWindow", () => {
 
         assert.isTrue(prevented);
         assert.deepEqual(openedExternalUrls, ["https://accounts.microsoft.com/oauth"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  it.effect("keeps the main window hidden behind extra windows and closes it with the last", () =>
+    Effect.gen(function* () {
+      const main = makeFakeBrowserWindow();
+      const extra = makeFakeBrowserWindow();
+      const createdWindowOptions: Electron.BrowserWindowConstructorOptions[] = [];
+      const previewHosts: Electron.BrowserWindow[] = [];
+      const layer = layerTest({
+        window: main.window,
+        extraWindows: [extra.window],
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+        createdWindowOptions,
+        setPreviewMainWindow: (window) => Effect.sync(() => void previewHosts.push(window)),
+      });
+
+      yield* Effect.gen(function* () {
+        const desktopWindow = yield* DesktopWindow.DesktopWindow;
+        // Before the backend is ready there is nothing an extra window could load.
+        yield* desktopWindow.openWindow;
+        assert.strictEqual(createdWindowOptions.length, 0);
+        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        main.windowListeners.get("ready-to-show")?.();
+        yield* desktopWindow.openWindow;
+
+        const options = createdWindowOptions[1];
+        assert.deepEqual([options?.x, options?.y], [24, 24]);
+        assert.strictEqual(options?.webPreferences?.webviewTag, false);
+        assert.deepEqual(options?.webPreferences?.additionalArguments, [EXTRA_WINDOW_ARGUMENT]);
+        assert.deepEqual(previewHosts, [main.window]);
+
+        const preventDefault = vi.fn();
+        main.windowListeners.get("close")?.({ preventDefault });
+        assert.strictEqual(preventDefault.mock.calls.length, 1);
+        assert.strictEqual(main.hide.mock.calls.length, 1);
+
+        extra.windowListeners.get("close")?.({ preventDefault });
+        assert.strictEqual(preventDefault.mock.calls.length, 1);
+        extra.isDestroyed.mockReturnValue(true);
+        const closed = Promise.withResolvers<void>();
+        main.close.mockImplementation(() => closed.resolve());
+        extra.windowListeners.get("closed")?.();
+        yield* Effect.promise(() => closed.promise);
       }).pipe(Effect.provide(layer));
     }),
   );

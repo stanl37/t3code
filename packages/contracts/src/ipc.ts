@@ -1172,6 +1172,10 @@ export interface DesktopBridge {
   onTrackpadScrollEnd: (listener: () => void) => () => void;
   /** Chromium can hold a `localStorage` write in memory for up to a minute; this commits it to disk. */
   flushLocalStorage?: () => Promise<void>;
+  /** Opens another window of the app. Older desktop apps lack it. */
+  openWindow?: () => Promise<void>;
+  /** True in windows opened after the main one, which leave app-wide work to it. */
+  extraWindow?: boolean;
   /**
    * Renderer `window.focus()` cannot raise an Electron window, and on Wayland
    * only the main process can spend a notification click's activation token.
@@ -1312,16 +1316,19 @@ export interface DesktopBridge {
     uninstall: () => Promise<DesktopCliCommandState>;
     addToPath: () => Promise<DesktopCliCommandState>;
   };
-  webLinks: {
+  /** Missing in an extra window: the main window handles these for every window. */
+  webLinks?: {
     setReady: (ready: boolean) => Promise<void>;
     onOpen: (listener: (url: string) => void) => () => void;
   };
-  appActivation: {
+  appActivation?: {
     setReady: (ready: boolean) => Promise<void>;
     complete: (response: DesktopAppActivationResponse) => Promise<void>;
     onRequest: (listener: (request: DesktopAppActivationRequest) => void) => () => void;
   };
-  preview: DesktopPreviewBridge;
+  /** Missing in an extra window, which shows browser tabs the way a web client does. */
+  preview?: DesktopPreviewBridge;
+  portForwards?: DesktopPortForwardBridge;
   /** On-device dictation through macOS 26 SpeechAnalyzer; absent in older desktop builds. */
   appleSpeech?: {
     supportedLocales: () => Promise<readonly string[]>;
@@ -1406,7 +1413,17 @@ export const DesktopPreviewPickElementInputSchema = Schema.Struct({
   voice: Schema.optional(DesktopPreviewAnnotationVoiceConfigSchema),
 });
 
-export interface DesktopPreviewBridge {
+export interface DesktopPortForwardBridge {
+  /** Forwards an environment's loopback port to this machine until stopped or the app quits. */
+  forwardPort: (environmentId: EnvironmentId, remotePort: number) => Promise<DesktopPortForward>;
+  stopPortForward: (environmentId: EnvironmentId, remotePort: number) => Promise<void>;
+  listPortForwards: () => Promise<ReadonlyArray<DesktopPortForward>>;
+  /** Whether the environment runs on this machine, where its ports need no forward. */
+  sharesLoopback: (environmentId: EnvironmentId) => Promise<boolean>;
+  onPortForwards: (listener: (forwards: ReadonlyArray<DesktopPortForward>) => void) => () => void;
+}
+
+export interface DesktopPreviewBridge extends DesktopPortForwardBridge {
   setForwardedShortcuts: (shortcuts: ReadonlyArray<PreviewForwardedShortcut>) => Promise<void>;
   createTab: (tabId: string, defaults?: DesktopPreviewTabDefaults) => Promise<void>;
   closeTab: (tabId: string) => Promise<void>;
@@ -1448,13 +1465,6 @@ export interface DesktopPreviewBridge {
     listener: (request: DesktopPreviewTunnelAccessRequest) => void,
   ) => () => void;
   resolveTunnelAccess: (requestId: string, url: string | null) => Promise<void>;
-  /** Forwards an environment's loopback port to this machine until stopped or the app quits. */
-  forwardPort: (environmentId: EnvironmentId, remotePort: number) => Promise<DesktopPortForward>;
-  stopPortForward: (environmentId: EnvironmentId, remotePort: number) => Promise<void>;
-  listPortForwards: () => Promise<ReadonlyArray<DesktopPortForward>>;
-  /** Whether the environment runs on this machine, where its ports need no forward. */
-  sharesLoopback: (environmentId: EnvironmentId) => Promise<boolean>;
-  onPortForwards: (listener: (forwards: ReadonlyArray<DesktopPortForward>) => void) => () => void;
   listBrowserImportSources: () => Promise<ReadonlyArray<BrowserImportSource>>;
   importBrowserCookies: (input: {
     readonly environmentId: EnvironmentId;

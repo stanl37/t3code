@@ -313,7 +313,8 @@ export function startAppServices(): AppRouter {
   }
   void whenLocaleReady().then(() => startDocumentTitle(router));
   startKeybindingsUpdateToasts();
-  startThreadNotifications(appAtomRegistry, router);
+  // The main window notifies for every window, and keeps running when it is closed before them.
+  if (window.desktopBridge?.extraWindow !== true) startThreadNotifications(appAtomRegistry, router);
   startHostEnvironmentLookup();
   appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
     immediate: true,

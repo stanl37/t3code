@@ -314,7 +314,7 @@ const make = (quit: QuitState): DesktopLifecycle["Service"] => ({
         Effect.gen(function* () {
           const state = yield* DesktopState.DesktopState;
           if (yield* Ref.get(state.quitting)) return;
-          yield* desktopWindow.activate;
+          yield* desktopWindow.activateRecent;
         }).pipe(Effect.withSpan("desktop.lifecycle.activate")),
       );
     });

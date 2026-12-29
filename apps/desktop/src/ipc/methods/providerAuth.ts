@@ -36,7 +36,7 @@ export const receiveProviderAuthCallback = DesktopIpc.makeIpcMethod({
             "Could not receive ChatGPT sign-in on this computer. Try again or paste the redirect URL.",
         }),
     });
-    const window = yield* windows.currentMainOrFirst;
+    const window = yield* windows.recentAppWindow;
     if (Option.isSome(window)) yield* windows.reveal(window.value);
     return callbackUrl;
   }),

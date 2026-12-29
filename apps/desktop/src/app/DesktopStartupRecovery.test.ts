@@ -3,7 +3,6 @@ import { expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -78,7 +77,7 @@ it.effect.each([false, true])("shows a refusal after a crash (started: %s)", (st
               shouldUseDarkColors: Effect.succeed(false),
             } as ElectronTheme.ElectronTheme["Service"]),
             Layer.succeed(ElectronWindow.ElectronWindow, {
-              main: Deferred.succeed(mainSeen, undefined).pipe(Effect.as(Option.some(main))),
+              appWindows: Deferred.succeed(mainSeen, undefined).pipe(Effect.as([main])),
               create: () => Effect.succeed(recovery),
               reveal: () => Effect.void,
             } as unknown as ElectronWindow.ElectronWindow["Service"]),
@@ -154,7 +153,7 @@ it.effect("installs the build the update action downloaded, not the one it offer
               shouldUseDarkColors: Effect.succeed(false),
             } as ElectronTheme.ElectronTheme["Service"]),
             Layer.succeed(ElectronWindow.ElectronWindow, {
-              main: Effect.succeedNone,
+              appWindows: Effect.succeed([]),
               create: () => Effect.succeed(recovery),
             } as unknown as ElectronWindow.ElectronWindow["Service"]),
             Layer.succeed(DesktopUpdates.DesktopUpdates, {

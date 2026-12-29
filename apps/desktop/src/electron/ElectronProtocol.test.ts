@@ -39,9 +39,7 @@ const layerProtocol = ElectronProtocol.layer.pipe(Layer.provide(NodeServices.lay
 const frontendLayer = (settings = DesktopAppSettings.layerTest()) =>
   DesktopCustomFrontend.layer.pipe(
     Layer.provideMerge(settings),
-    Layer.provideMerge(
-      Layer.mock(DesktopWindow.DesktopWindow, { runMainContentsCommand: () => Effect.void }),
-    ),
+    Layer.provideMerge(Layer.mock(DesktopWindow.DesktopWindow, { reloadAll: Effect.void })),
     Layer.provideMerge(
       Layer.mock(ElectronDialog.ElectronDialog, {
         showMessageBox: () => Effect.succeed({ response: 0, checkboxChecked: false }),

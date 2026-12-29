@@ -26,14 +26,17 @@ import { environmentSession } from "./session";
 
 const EMPTY_FORWARDS: ReadonlyArray<DesktopPortForward> = [];
 
-const previewBridge = () =>
-  typeof window === "undefined" ? undefined : window.desktopBridge?.preview;
+// Older desktop apps expose these only on the preview bridge.
+const portForwardBridge = () =>
+  typeof window === "undefined"
+    ? undefined
+    : (window.desktopBridge?.portForwards ?? window.desktopBridge?.preview);
 
 /** Ports of other environments the desktop app forwards to this machine; empty elsewhere. */
 const portForwardsAtom = Atom.make(
   Stream.callback<ReadonlyArray<DesktopPortForward>>((queue) =>
     Effect.gen(function* () {
-      const bridge = previewBridge();
+      const bridge = portForwardBridge();
       if (!bridge) return yield* Effect.never;
       let changed = false;
       yield* Effect.acquireRelease(
@@ -62,7 +65,7 @@ export const canForwardPorts = (environment: {
   readonly entry: { readonly target: ConnectionTarget };
   readonly serverConfig: Parameters<typeof allowsPreviewTunnel>[0] | null;
 }): boolean =>
-  previewBridge() !== undefined &&
+  portForwardBridge() !== undefined &&
   tunnelsEnvironmentLoopback(environment.entry.target) &&
   environment.serverConfig !== null &&
   allowsPreviewTunnel(environment.serverConfig);
@@ -100,7 +103,7 @@ const localityResultAtom = Atom.family((environmentId: EnvironmentId) =>
       get(environmentSession.transportSessionAtom(environmentId)),
       () => Option.none(),
     );
-    const bridge = previewBridge();
+    const bridge = portForwardBridge();
     if (Option.isNone(connection) || bridge === undefined) return Effect.never;
     return Effect.tryPromise({
       try: () => bridge.sharesLoopback(environmentId),
@@ -148,7 +151,7 @@ export const findPortForward = (
   );
 
 export function forwardPort(environmentId: EnvironmentId, remotePort: number, m: M) {
-  const bridge = previewBridge();
+  const bridge = portForwardBridge();
   if (!bridge)
     return Promise.reject(translatableError(msg("Port forwarding needs the desktop app.")));
   return bridge.forwardPort(environmentId, remotePort).catch((error: unknown) => {
@@ -168,7 +171,7 @@ export function forwardPort(environmentId: EnvironmentId, remotePort: number, m:
 }
 
 export function stopPortForward(environmentId: EnvironmentId, remotePort: number) {
-  return previewBridge()?.stopPortForward(environmentId, remotePort) ?? Promise.resolve();
+  return portForwardBridge()?.stopPortForward(environmentId, remotePort) ?? Promise.resolve();
 }
 
 /** `url` with its host and port moved to the forward's end on this machine. */

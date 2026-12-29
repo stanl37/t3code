@@ -190,12 +190,18 @@ export const getPreferredSystemLanguages = DesktopIpc.makeSyncIpcMethod({
   }),
 });
 
+const senderWindow = Effect.fn("desktop.ipc.window.senderWindow")(function* (
+  event: DesktopIpc.DesktopIpcInvokeEvent | undefined,
+) {
+  if (event === undefined) return Option.none<Electron.BrowserWindow>();
+  return yield* (yield* ElectronWindow.ElectronWindow).appWindowForSender(event.sender.id);
+});
+
 export const getWindowFullscreenState = DesktopIpc.makeSyncIpcMethod({
   channel: IpcChannels.GET_WINDOW_FULLSCREEN_STATE_CHANNEL,
   result: Schema.Boolean,
-  handler: Effect.fn("desktop.ipc.window.getWindowFullscreenState")(function* () {
-    const electronWindow = yield* ElectronWindow.ElectronWindow;
-    const window = yield* electronWindow.currentMainOrFirst;
+  handler: Effect.fn("desktop.ipc.window.getWindowFullscreenState")(function* (event) {
+    const window = yield* senderWindow(event);
     return Option.isSome(window) && window.value.isFullScreen();
   }),
 });
@@ -470,13 +476,8 @@ export const readMedia = DesktopIpc.makeIpcMethod({
   payload: Schema.String,
   result: Schema.NullOr(DesktopMediaReadSchema),
   handler: Effect.fn("desktop.ipc.window.readMedia")(function* (url, event) {
-    const window = yield* (yield* ElectronWindow.ElectronWindow).main;
-    if (
-      event === undefined ||
-      Option.isNone(window) ||
-      window.value.webContents.id !== event.sender.id ||
-      !/^https?:$/.test(URL.parse(url)?.protocol ?? "")
-    ) {
+    const window = yield* senderWindow(event);
+    if (Option.isNone(window) || !/^https?:$/.test(URL.parse(url)?.protocol ?? "")) {
       return null;
     }
     const session = window.value.webContents.session;
@@ -597,17 +598,9 @@ export const pasteAsText = DesktopIpc.makeIpcMethod({
   payload: Schema.UndefinedOr(Schema.String),
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.window.pasteAsText")(function* (threadPopoutName, event) {
-    const electronWindow = yield* ElectronWindow.ElectronWindow;
-    const window = yield* electronWindow.main;
-    if (
-      event === undefined ||
-      Option.isNone(window) ||
-      window.value.isDestroyed() ||
-      window.value.webContents.id !== event.sender.id
-    ) {
-      return;
-    }
-    // The app prepared one window for this paste: the main window, or the pop-out it names. The
+    const window = yield* senderWindow(event);
+    if (Option.isNone(window)) return;
+    // The app prepared one window for this paste: the window that asked, or the pop-out it names. The
     // keyboard can move while the request is on its way, and another window is not prepared.
     const target =
       threadPopoutName === undefined
@@ -625,21 +618,22 @@ export const pasteAsText = DesktopIpc.makeIpcMethod({
   }),
 });
 
+export const openWindow = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.OPEN_WINDOW_CHANNEL,
+  payload: Schema.Undefined,
+  result: Schema.Void,
+  handler: Effect.fn("desktop.ipc.window.openWindow")(function* () {
+    yield* (yield* DesktopWindow.DesktopWindow).openWindow;
+  }),
+});
+
 export const revealWindow = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.REVEAL_WINDOW_CHANNEL,
   payload: Schema.Undefined,
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.window.revealWindow")(function* (_input, event) {
-    const electronWindow = yield* ElectronWindow.ElectronWindow;
-    const window = yield* electronWindow.main;
-    if (
-      event === undefined ||
-      Option.isNone(window) ||
-      window.value.webContents.id !== event.sender.id
-    ) {
-      return;
-    }
-    yield* electronWindow.reveal(window.value);
+    const window = yield* senderWindow(event);
+    if (Option.isSome(window)) yield* (yield* ElectronWindow.ElectronWindow).reveal(window.value);
   }),
 });
 
@@ -691,24 +685,16 @@ const htmlFullscreenState = (window: Electron.BrowserWindow) => {
   return state;
 };
 
-// The main window keeps HTML fullscreen inside itself so preview guests stay in their webview,
+// An app window keeps HTML fullscreen inside itself so preview guests stay in their webview,
 // so the app's own fullscreen elements, such as chat videos, take the screen here.
 export const syncHtmlFullscreen = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.SYNC_HTML_FULLSCREEN_CHANNEL,
   payload: Schema.Boolean,
   result: Schema.Void,
   handler: Effect.fn("desktop.ipc.window.syncHtmlFullscreen")(function* (fullscreen, event) {
-    const electronWindow = yield* ElectronWindow.ElectronWindow;
-    const main = yield* electronWindow.main;
-    if (
-      event === undefined ||
-      Option.isNone(main) ||
-      main.value.isDestroyed() ||
-      main.value.webContents.id !== event.sender.id
-    ) {
-      return;
-    }
-    const window = main.value;
+    const sender = yield* senderWindow(event);
+    if (Option.isNone(sender)) return;
+    const window = sender.value;
     const state = htmlFullscreenState(window);
     if (fullscreen) {
       // macOS reports fullscreen until its exit animation ends, and Electron queues the re-entry.

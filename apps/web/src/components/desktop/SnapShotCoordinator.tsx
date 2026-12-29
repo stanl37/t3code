@@ -624,7 +624,9 @@ export function SnapShotCoordinator() {
     setLastRouteTarget(currentTarget);
   }
   const enabled = useClientSettings((settings) => settings.snapShotEnabled);
-  return enabled && getDesktopSnapShotBridge() !== undefined ? (
+  const bridge = getDesktopSnapShotBridge();
+  // One window delivers each capture, and the desktop app announces captures to the main one.
+  return enabled && bridge !== undefined && bridge.extraWindow !== true ? (
     <Active lastRouteTarget={lastRouteTarget} state={state} />
   ) : null;
 }

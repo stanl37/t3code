@@ -66,7 +66,7 @@ const ElectronWindowCreateOptions = Schema.Struct({
 });
 
 // Normally milliseconds. A hung page never answers, and quitting must not wait for it.
-const MAIN_WINDOW_CLOSE_TIMEOUT = Duration.seconds(1);
+const WINDOW_CLOSE_TIMEOUT = Duration.seconds(1);
 
 const ElectronWindowOperation = Schema.Literals([
   "list-windows",
@@ -122,12 +122,22 @@ export class ElectronWindow extends Context.Service<
     readonly main: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
     readonly currentMainOrFirst: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
     readonly focusedMainOrFirst: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
+    /** The main window and every extra window running the app, most recently used first. */
+    readonly appWindows: Effect.Effect<ReadonlyArray<Electron.BrowserWindow>>;
+    /** The app window the user last used and can still see, else main or first. */
+    readonly recentAppWindow: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
+    readonly appWindowForSender: (
+      webContentsId: number,
+    ) => Effect.Effect<Option.Option<Electron.BrowserWindow>>;
+    readonly addAppWindow: (window: Electron.BrowserWindow) => Effect.Effect<void>;
+    /** Counts work in a window an app window owns, such as a pop-out, as use of its owner. */
+    readonly markAppWindowUsed: (window: Electron.BrowserWindow) => Effect.Effect<void>;
     readonly setMain: (window: Electron.BrowserWindow) => Effect.Effect<void>;
     readonly clearMain: (window: Option.Option<Electron.BrowserWindow>) => Effect.Effect<void>;
     readonly prepareReveal: (window: Electron.BrowserWindow) => Effect.Effect<boolean>;
     readonly reveal: (window: Electron.BrowserWindow) => Effect.Effect<void>;
     readonly sendAll: (channel: string, ...args: readonly unknown[]) => Effect.Effect<void>;
-    /** Closes the main window first, so its page can save what it still holds. */
+    /** Closes the app windows first, so their pages can save what they still hold. */
     readonly destroyAll: Effect.Effect<void>;
     readonly syncAllAppearance: <E, R>(
       sync: (
@@ -152,6 +162,7 @@ export const make = Effect.gen(function* () {
   const captureRevealWindows = new Set<number>();
   yield* Effect.addFinalizer(() => Effect.sync(() => windowsForegroundFocus?.close()));
   const mainWindowRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+  let appWindowsByUse: ReadonlyArray<Electron.BrowserWindow> = [];
   const auxiliaryWindows = new WeakSet<Electron.BrowserWindow>();
   const titleBarOverlayWindows = new WeakSet<Electron.BrowserWindow>();
 
@@ -188,14 +199,34 @@ export const make = Effect.gen(function* () {
     return main;
   });
 
+  const appWindows = Effect.sync(() => appWindowsByUse.filter((window) => !window.isDestroyed()));
+
+  const markAppWindowUsed = (window: Electron.BrowserWindow) => {
+    if (appWindowsByUse[0] === window || !appWindowsByUse.includes(window)) return;
+    appWindowsByUse = [window, ...appWindowsByUse.filter((other) => other !== window)];
+  };
+
+  const addAppWindow = (window: Electron.BrowserWindow) =>
+    Effect.sync(() => {
+      if (appWindowsByUse.includes(window)) return;
+      appWindowsByUse = [window, ...appWindowsByUse];
+      window.on("focus", () => markAppWindowUsed(window));
+      window.once("closed", () => {
+        appWindowsByUse = appWindowsByUse.filter((other) => other !== window);
+      });
+    });
+
   // `destroy()` skips `beforeunload`, where the page saves pending drafts.
-  const closeMain = Effect.gen(function* () {
-    const main = yield* liveMain;
-    if (Option.isNone(main)) return;
-    yield* Effect.callback<void>((resume) => {
-      main.value.once("closed", () => resume(Effect.void));
-      main.value.close();
-    }).pipe(Effect.timeoutOption(MAIN_WINDOW_CLOSE_TIMEOUT));
+  const closeAppWindows = Effect.gen(function* () {
+    yield* Effect.forEach(
+      yield* appWindows,
+      (window) =>
+        Effect.callback<void>((resume) => {
+          window.once("closed", () => resume(Effect.void));
+          window.close();
+        }).pipe(Effect.timeoutOption(WINDOW_CLOSE_TIMEOUT)),
+      { concurrency: "unbounded", discard: true },
+    );
   });
 
   const currentMainOrFirst = Effect.gen(function* () {
@@ -213,6 +244,11 @@ export const make = Effect.gen(function* () {
     return first;
   });
 
+  const recentAppWindow = Effect.gen(function* () {
+    const recent = (yield* appWindows).find((window) => window.isVisible() || window.isMinimized());
+    return recent === undefined ? yield* currentMainOrFirst : Option.some(recent);
+  });
+
   const focusedMainOrFirst = Effect.gen(function* () {
     const focused = yield* Effect.try({
       try: () => Option.fromNullishOr(Electron.BrowserWindow.getFocusedWindow() ?? null),
@@ -228,7 +264,7 @@ export const make = Effect.gen(function* () {
     if (Option.isSome(focused) && !(yield* isWindowDestroyed(focused.value))) {
       return focused;
     }
-    return yield* currentMainOrFirst;
+    return yield* recentAppWindow;
   });
 
   return ElectronWindow.of({
@@ -271,8 +307,19 @@ export const make = Effect.gen(function* () {
     main: liveMain,
     currentMainOrFirst,
     focusedMainOrFirst,
+    appWindows,
+    recentAppWindow,
+    appWindowForSender: Effect.fn("ElectronWindow.appWindowForSender")(function (webContentsId) {
+      return Effect.map(appWindows, (windows) =>
+        Option.fromUndefinedOr(windows.find((window) => window.webContents.id === webContentsId)),
+      );
+    }),
+    addAppWindow: Effect.fn("ElectronWindow.addAppWindow")(addAppWindow),
+    markAppWindowUsed: Effect.fn("ElectronWindow.markAppWindowUsed")(function (window) {
+      return Effect.sync(() => markAppWindowUsed(window));
+    }),
     setMain: Effect.fn("ElectronWindow.setMain")(function (window) {
-      return Ref.set(mainWindowRef, Option.some(window));
+      return Ref.set(mainWindowRef, Option.some(window)).pipe(Effect.andThen(addAppWindow(window)));
     }),
     clearMain: Effect.fn("ElectronWindow.clearMain")(function (window) {
       return Ref.update(mainWindowRef, (current) => {
@@ -381,7 +428,7 @@ export const make = Effect.gen(function* () {
         }
       }),
     destroyAll: Effect.gen(function* () {
-      const closed = yield* Effect.exit(closeMain);
+      const closed = yield* Effect.exit(closeAppWindows);
       let firstFailure: Cause.Cause<never> | undefined = Exit.isFailure(closed)
         ? closed.cause
         : undefined;

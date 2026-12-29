@@ -57,10 +57,9 @@ describe("DesktopCustomFrontend", () => {
               showErrorBox: () => unused,
             }),
             Layer.succeed(DesktopWindow.DesktopWindow, {
-              runMainContentsCommand: () =>
-                Ref.update(reloads, (n) => n + 1).pipe(
-                  Effect.andThen(Queue.offer(reloaded, undefined)),
-                ),
+              reloadAll: Ref.update(reloads, (n) => n + 1).pipe(
+                Effect.andThen(Queue.offer(reloaded, undefined)),
+              ),
             } as unknown as DesktopWindow.DesktopWindow["Service"]),
           ),
         ),
