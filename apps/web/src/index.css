@@ -2114,6 +2114,30 @@ code {
   -webkit-app-region: initial;
 }
 
+/* A narrow split chat has room for the model's name or its effort, not both. */
+@container composer-surface (width < 320px) {
+  [data-chat-composer-footer] [data-chat-provider-model-picker-label] + span {
+    display: none;
+  }
+}
+
+/* In a narrow split chat the compact button would push the model picker over the attach button. */
+@container composer-surface (width < 300px) {
+  [data-chat-composer-compact-send] > button:first-child > span,
+  [data-chat-composer-footer]:has([data-chat-composer-compact-send])
+    [data-chat-provider-model-picker]
+    > span
+    > :not(:first-child) {
+    display: none;
+  }
+}
+
+@container composer-surface (width < 250px) {
+  [data-chat-composer-compact-send] > button:first-child {
+    display: none;
+  }
+}
+
 /* A fullscreen window cannot move, and drag regions there trigger stray pointermove
    events on no-drag controls (electron/electron#55100). */
 [data-window-fullscreen] .drag-region {
