@@ -59,6 +59,8 @@ it("opens a pane from any of its chats without moving them", () => {
   });
   expect(addSplit(middle, ref("b"), ref("d"))).toEqual(["a", "b", "c", "d"].map(ref));
   expect(openSplit(split, panes, ref("x"))).toBe(split);
+  // A pane never takes the widths of the split without a pane.
+  expect(openSplit({ ...split, widths: { b: 2 } }, panes, ref("b")).widths).toBeUndefined();
 });
 
 it("lists a pane's chats together inside each group", () => {

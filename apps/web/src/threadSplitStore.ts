@@ -18,6 +18,8 @@ import {
   splitCapacity,
   splitLayout,
   splitThreadsAtom,
+  type SplitWidths,
+  splitWidthsAtom,
 } from "@t3tools/client-runtime/state/thread-split";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -58,6 +60,7 @@ const threadSplitAtom = Atom.make((get) => ({
   capacity: get(splitCapacityAtom),
   preferStacked: get(preferStackedAtom),
   threads: get(splitThreadsAtom),
+  widths: get(splitWidthsAtom),
 }));
 
 export function useSavedPanes() {
@@ -103,7 +106,8 @@ export function savePane(
   stacked = false,
 ) {
   const id = randomUUID();
-  updatePanes((panes) => putPane(panes, { id, name, threads, stacked, collapsed: false }));
+  const widths = appAtomRegistry.get(splitWidthsAtom);
+  updatePanes((panes) => putPane(panes, { id, name, threads, stacked, collapsed: false, widths }));
   appAtomRegistry.set(splitThreadsAtom, []);
   groupPane([main, ...threads]);
   return id;
@@ -172,7 +176,7 @@ export function reorderPane(key: string, overKey: string) {
 
 export function updatePane(
   id: string,
-  change: Partial<Pick<SavedPane, "name" | "stacked" | "collapsed">>,
+  change: Partial<Pick<SavedPane, "name" | "stacked" | "collapsed" | "widths">>,
 ) {
   updatePanes((panes) => panes.map((pane) => (pane.id === id ? { ...pane, ...change } : pane)));
 }
@@ -186,6 +190,13 @@ export function setStacked(main: ScopedThreadRef, stacked: boolean) {
   const pane = readPane(main);
   if (pane) updatePane(pane.id, { stacked });
   else appAtomRegistry.set(preferStackedAtom, stacked);
+}
+
+/** Without `widths`, the chats are equally wide. */
+export function setSplitWidths(main: ScopedThreadRef, widths: SplitWidths | undefined) {
+  const pane = readPane(main);
+  if (pane) updatePane(pane.id, { widths });
+  else appAtomRegistry.set(splitWidthsAtom, widths);
 }
 
 export function splitCandidate(other: ScopedThreadRef, fallback = false) {

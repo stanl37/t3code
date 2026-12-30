@@ -4223,7 +4223,8 @@ export default function ChatView(props: ChatViewProps) {
           rightPanelOpen={inlineRightPanelOwnsTitleBar}
           header={
             embedded ? (
-              <section ref={threadPanelPopoverAnchorRef} />
+              // Without a height, the popup it anchors counts as scrolled away and hides.
+              <section ref={threadPanelPopoverAnchorRef} className="-mb-px h-px shrink-0" />
             ) : (
               <header
                 ref={threadPanelPopoverAnchorRef}

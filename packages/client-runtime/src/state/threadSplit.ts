@@ -6,11 +6,16 @@ import { scopedThreadKey, scopeThreadRef } from "../environment/scoped.ts";
 import type { EnvironmentThreadShell } from "./models.ts";
 import { filterSearchableThreads } from "./threadSearch.ts";
 
-const MIN_CHAT_WIDTH = 300;
+export const MIN_CHAT_WIDTH = 300;
 const MIN_CHAT_HEIGHT = 320;
 export const MAX_SPLIT_CHATS = 4;
 
 export const splitThreadsAtom = Atom.make<readonly ScopedThreadRef[]>([]).pipe(Atom.keepAlive);
+
+/** Relative chat widths by scoped thread key. A chat without one has the average width, 1. */
+export type SplitWidths = Readonly<Record<string, number>>;
+
+export const splitWidthsAtom = Atom.make<SplitWidths | undefined>(undefined).pipe(Atom.keepAlive);
 
 export const preferStackedAtom = Atom.make(false).pipe(Atom.keepAlive);
 
@@ -18,6 +23,7 @@ export interface ThreadSplit {
   readonly capacity: ReturnType<typeof splitCapacity>;
   readonly preferStacked: boolean;
   readonly threads: readonly ScopedThreadRef[];
+  readonly widths?: SplitWidths | undefined;
 }
 
 export function splitCapacity(width: number, height: number) {

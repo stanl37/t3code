@@ -1,5 +1,9 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { splitCapacity, splitLayout } from "@t3tools/client-runtime/state/thread-split";
+import {
+  MIN_CHAT_WIDTH,
+  splitCapacity,
+  splitLayout,
+} from "@t3tools/client-runtime/state/thread-split";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT } from "gt-react";
 import { Columns2Icon, Rows2Icon } from "lucide-react";
@@ -9,6 +13,7 @@ import { observeResize } from "../../lib/observeResize";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { splitCapacityAtom, useThreadSplit } from "../../threadSplitStore";
 import { EmbeddedThread } from "./EmbeddedThread";
+import { SplitResizeHandle } from "./SplitResizeHandle";
 import { SplitThreadHeader } from "./SplitThreadHeader";
 import { useSplitChat } from "./useSplitChat";
 
@@ -51,20 +56,27 @@ export function SplitThreadPanes({
     end: position === (layout?.stacked ? 0 : count),
   });
   const mainPlace = place(layout?.before ?? 0);
+  const mainKey = main ? scopedThreadKey(main) : undefined;
+  const resizable = count > 0 && layout?.stacked === false;
+  const width = (key: string | undefined) =>
+    resizable ? { flexGrow: split.widths?.[key ?? ""] ?? 1, minWidth: MIN_CHAT_WIDTH } : undefined;
   return (
     <div
       ref={main ? observeSplitSize : undefined}
-      data-thread-split-main={main ? scopedThreadKey(main) : undefined}
+      data-thread-split-main={mainKey}
       className={`group/split relative flex min-h-0 min-w-0 flex-1 ${layout?.stacked ? "flex-col" : ""}`}
     >
       <div
         data-split={count ? "" : undefined}
+        data-split-chat={mainKey}
         data-split-start={mainPlace.start}
         data-split-end={mainPlace.end}
-        className="group/split-chat flex min-h-0 min-w-0 flex-1 flex-col"
+        className="group/split-chat flex min-h-0 min-w-0 flex-1 flex-col data-split:relative"
+        style={width(mainKey)}
       >
         {header}
         {children}
+        {main && resizable && !mainPlace.start ? <SplitResizeHandle main={main} /> : null}
       </div>
       {main &&
         layout?.visible.map((ref, index) => (
@@ -74,6 +86,7 @@ export function SplitThreadPanes({
             threadRef={ref}
             stacked={layout.stacked}
             before={index < layout.before}
+            width={width(scopedThreadKey(ref))}
             {...place(index < layout.before ? index : index + 1)}
             rightPanelOpen={rightPanelOpen}
           />
@@ -110,6 +123,7 @@ function SplitThread({
   threadRef,
   stacked,
   before,
+  width,
   ...place
 }: {
   main: ScopedThreadRef;
@@ -117,6 +131,8 @@ function SplitThread({
   stacked: boolean;
   /** This chat sits before the main one, which comes first in the DOM. */
   before: boolean;
+  /** Set when the chats sit side by side. */
+  width: CSSProperties | undefined;
   start: boolean;
   end: boolean;
   rightPanelOpen: boolean;
@@ -127,11 +143,14 @@ function SplitThread({
       data-side-chat-pane
       aria-label={chat.title}
       data-split=""
+      data-split-chat={scopedThreadKey(threadRef)}
       data-split-end={place.end && !place.rightPanelOpen}
       className={`group/split-chat relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-border ${before ? `-order-1 ${stacked ? "border-b" : "border-r"}` : stacked ? "border-t" : "border-l"}`}
+      style={width}
     >
       <SplitThreadHeader main={main} threadRef={threadRef} chat={chat} {...place} />
       {chat.unavailable ? null : <EmbeddedThread threadRef={threadRef} showDetails />}
+      {width && !place.start ? <SplitResizeHandle main={main} /> : null}
     </section>
   );
 }

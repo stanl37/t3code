@@ -13,6 +13,8 @@ export const SavedPane = Schema.Struct({
   threads: Schema.Array(ScopedThreadRef),
   stacked: Schema.Boolean,
   collapsed: Schema.Boolean,
+  /** Relative widths by scoped thread key. */
+  widths: Schema.optional(Schema.Record(Schema.String, Schema.Finite)),
   /** Where a pane without chats sits. Its first chat joins this group. */
   group: Schema.optional(ThreadGroup),
 });
@@ -35,7 +37,9 @@ export function openSplit<T extends ThreadSplit>(
   main: ScopedThreadRef,
 ): T {
   const pane = findPane(panes, main);
-  return pane ? { ...split, threads: pane.threads, preferStacked: pane.stacked } : split;
+  return pane
+    ? { ...split, threads: pane.threads, preferStacked: pane.stacked, widths: pane.widths }
+    : split;
 }
 
 /**
