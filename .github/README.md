@@ -36,15 +36,47 @@ Panes are saved on the computer where you make them. They don't appear in the ph
 - **Cmd+Shift+N:** the new thread starts in the same group as the open one.
 - **App name:** the app is called "T3 Code (Custom)", so it can sit next to the official one.
 
-## Update to a newer release
+## Update to a newer T3 release
 
-```sh
-scripts/update-custom.sh
-```
+T3's own updates would replace this build, so skip any the app or the terminal offers. Nothing here updates by itself. Read the release notes first, in case T3 removed something you use.
 
-It moves the changes onto the newest stable T3 release, then runs the tests and builds the Mac app into `release/custom`. It stops if a change no longer fits, and it never installs anything. It expects a git remote called `upstream` that points to `pingdotgg/t3code`.
+1. **Get the new version and build it:**
 
-The custom app uses the same data folder as the official one, so run only one of them at a time.
+   ```sh
+   scripts/update-custom.sh          # newest stable release
+   scripts/update-custom.sh v0.1.19  # or a certain one
+   ```
+
+   It moves the changes onto that release, tests them, and builds the Mac app and the Linux server into `release/custom`. It never installs anything. If T3 changed the same code, it stops and lists the files. Fix them, run `git add` and `git rebase --continue`, then run it again. Look at any `FAIL` lines before you go on.
+
+2. **Install it on each computer**, as described below.
+3. **Save it to this fork:** `git push --force-with-lease origin custom`. Update the version number at the top of this page too.
+
+After a change of your own on the same T3 release, do the same three steps. The first one then only tests and builds.
+
+## Install it on your computers
+
+| Computer                       | Command                                | Needed for                                                                                          |
+| ------------------------------ | -------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| The Mac with the app           | `open scripts/install-custom.command`  | Everything you see: panes, windows, shortcuts. Also faster steering for chats that run on this Mac. |
+| A Linux server that runs chats | `scripts/install-server.sh <ssh name>` | Faster steering for chats that run on that server.                                                  |
+| A phone                        | Nothing                                | It uses T3's normal app, and gets faster steering from the computer that runs the chat.             |
+
+A change that only affects what you see needs the Mac step alone.
+
+**Mac:** the command waits in a Terminal window. Quit T3 with Cmd+Q when your chats are done, and it swaps the app and opens it again.
+
+**Linux server:** it needs an x64 server where T3 already runs as a [background service](../docs/user/background-service.md). The script stops if a chat is running there. Otherwise it backs up the database, installs the same T3 release, puts this build in its place and restarts T3. If this build doesn't start, the official one takes over again. To update all your servers without naming them, list their ssh names in `release/servers`, one per line. Git ignores that file.
+
+### Go back
+
+- **Mac:** the app you had before is in `release/previous-app`.
+- **Linux server:** in `~/.t3/runtime/versions/<version>`, copy `t3.official` over `t3`, then run `t3 service restart`.
+- **Your chats:** a new T3 release can change the database so that older ones can't open it. Both install steps save a copy in `~/T3-backups` first: the server every time, the Mac when the version changes.
+
+### Set up a new Mac
+
+Clone this fork, then run `git remote add upstream https://github.com/pingdotgg/t3code.git`. You need Node, pnpm and Xcode's command line tools. The custom app uses the same data folder as the official one, so run only one of them at a time.
 
 ## License
 
