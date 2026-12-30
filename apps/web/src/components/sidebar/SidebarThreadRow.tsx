@@ -50,6 +50,7 @@ import {
   CircleCheckIcon,
   CircleDashedIcon,
   CircleDotDashedIcon,
+  BellOffIcon,
   ClockIcon,
   FolderGit2Icon,
   GitBranchIcon,
@@ -77,6 +78,7 @@ import { msg, T, useGT, useMessages, Var, plural, part, n } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
 
+import { useThreadMuted } from "../../mutedThreads";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { useOpenPrLink } from "../../lib/openPullRequestLink";
 import { useUiStateStore } from "../../uiStateStore";
@@ -1525,6 +1527,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   ) : null;
   const showPin =
     props.isPinned && (!sortable?.isDragging || (props.dragOverPinned && props.dropVerb === null));
+  const mutedIndicator = useThreadMuted(threadRef) ? (
+    <BellOffIcon
+      aria-label={gt`Muted`}
+      role="img"
+      className="size-3 shrink-0 text-muted-foreground/65"
+    />
+  ) : null;
   const pinIndicator = showPin ? (
     props.pinningSupported && canOperateThread && !sortable?.isDragging ? (
       <SharedTooltipTrigger
@@ -2046,6 +2055,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : multiline ? (
               titleLineItems
             ) : null}
+            {mutedIndicator}
             {pinIndicator}
             {hostPressureIcon}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
@@ -2270,6 +2280,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {renderLine("top", topTokens.slice(0, leadingTopTokens))}
               {/* Left of the status slot, the pin would slide when hover swaps the
                   label for the wider row controls. */}
+              {mutedIndicator}
               {pinIndicator}
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}

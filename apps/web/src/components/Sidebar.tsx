@@ -205,6 +205,7 @@ import {
   isThreadTriageAction,
   threadActionRequiresOperate,
 } from "./threadActionMenu.logic";
+import { readMute, toggleMute } from "../mutedThreads";
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import {
   addToPane,
@@ -3630,6 +3631,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   : {}),
                 branch: thread.branch ?? null,
                 isPinned,
+                mute: readMute(threadRef, thread.group),
                 isSettled,
                 isSnoozed,
                 canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
@@ -3695,6 +3697,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           return;
         }
         switch (clicked.value) {
+          case "mute":
+            toggleMute(threadRef, thread.group);
+            return;
           case "pane":
             newSidebarPane([threadRef], thread.title);
             return;

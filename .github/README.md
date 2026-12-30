@@ -31,6 +31,7 @@ Panes are saved on the computer where you make them. They don't appear in the ph
 
 ### Smaller changes
 
+- **Mute:** right-click a chat and choose **Mute**, or use a group's "…" menu to mute the whole group. A muted chat makes no sound, alert or pop-up when it finishes. It still tells you when it needs an answer or an approval, or fails. This is saved on the computer where you set it, and doesn't change the phone app's alerts.
 - **More than one window:** choose **File → New Window** for another window with all the same groups and chats.
 - **Copy on highlight:** off by default. Turn it on in **Settings → Chat → Copying** to copy text in a chat or terminal as soon as you select it.
 - **Cmd+Shift+N:** the new thread starts in the same group as the open one.

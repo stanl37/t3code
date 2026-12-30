@@ -2,6 +2,8 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import {
   ArchiveIcon,
+  BellIcon,
+  BellOffIcon,
   CheckIcon,
   CircleCheckIcon,
   ClockIcon,
@@ -39,6 +41,8 @@ const ICONS: Record<string, LucideIcon> = {
   "list-tree": ListTreeIcon,
   ungroup: UngroupIcon,
   archive: ArchiveIcon,
+  bell: BellIcon,
+  "bell-off": BellOffIcon,
   "circle-check": CircleCheckIcon,
   clock: ClockIcon,
   copy: CopyIcon,
@@ -67,6 +71,7 @@ const SKIPPED: ReadonlySet<ThreadActionMenuId> = new Set([
 ]);
 
 const SEARCH_TERMS: Partial<Record<ThreadActionMenuId, ReadonlyArray<string>>> = {
+  mute: ["mute notifications", "unmute", "silence", "sound", "alerts"],
   popout: ["popout", "pop out", "detach", "window", "new window", "main window"],
 };
 

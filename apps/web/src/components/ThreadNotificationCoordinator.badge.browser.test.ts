@@ -1,5 +1,6 @@
 import type { AnyRouter } from "@tanstack/react-router";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { getMessages } from "gt-react";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
@@ -102,6 +103,7 @@ vi.mock(import("../threadNotifications"), async (original) => ({
   setNotificationBadge: state.badge,
 }));
 
+import { toggleGroupMute, toggleMute } from "../mutedThreads";
 import { useRightPanelStore } from "../rightPanelStore";
 import { useUiStateStore } from "../uiStateStore";
 import { startThreadNotifications } from "./ThreadNotificationCoordinator";
@@ -291,6 +293,53 @@ it("notifies for a request added while a cursor-only snapshot keeps the thread l
   registry.set(noRequestsAtom, new Map([["thread", "approval"]]));
   await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
   expect(TestNotification.sent[0]?.title).toBe("Approval needed");
+});
+
+it("keeps a muted thread or group silent when it finishes, but not when it needs someone", async () => {
+  await using app = setup();
+  const ref = { environmentId: EnvironmentId.make("one"), threadId: ThreadId.make("thread") };
+  const group = { id: "group-1", name: "Evals" };
+  using _mutes = { [Symbol.dispose]: () => localStorage.removeItem("t3code:muted-threads:v1") };
+  const turn = (turnId: string, completedAt: string | null) => ({
+    latestTurn: { turnId, state: completedAt ? "completed" : "running", completedAt },
+  });
+  const grouped = (overrides: Partial<typeof thread>) => {
+    const value = shell(overrides);
+    return {
+      ...value,
+      snapshot: Option.map(value.snapshot, ({ threads }) => ({
+        threads: threads.map((item) => ({ ...item, group })),
+      })),
+    };
+  };
+  state.mode = "notifications-and-sound";
+  app.start();
+
+  toggleMute(ref, null);
+  state.shells.set("one", shell(turn("turn", "2026-09-13T07:00:01.000Z")));
+  // The other environment's thread has the same id and is not muted.
+  state.shells.set("two", shell(turn("turn", "2026-09-13T07:00:01.000Z")));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  state.shells.set("one", shell({ ...turn("turn-2", null), hasPendingApprovals: true }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(2));
+  expect(TestNotification.sent[1]?.title).toBe("Approval needed");
+  expect(state.sound.mock.calls.map(([kind]) => kind)).toEqual(["completion", "input"]);
+
+  toggleMute(ref, null);
+  toggleGroupMute(group);
+  state.shells.set("one", grouped(turn("turn-3", null)));
+  state.shells.set("one", grouped(turn("turn-3", "2026-09-13T07:00:03.000Z")));
+
+  // Alerts wait for their texts, and read the mute after that.
+  await getMessages();
+
+  // From one of its threads, unmuting lifts the whole group's mute.
+  toggleMute(ref, group);
+  const title = "After unmuting";
+  state.shells.set("one", grouped({ ...turn("turn-4", null), title }));
+  state.shells.set("one", grouped({ ...turn("turn-4", "2026-09-13T07:00:04.000Z"), title }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(3));
+  expect(TestNotification.sent[2]?.options.body).toBe(title);
 });
 
 it.each(["hasPendingApprovals"] as const)(

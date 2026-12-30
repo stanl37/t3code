@@ -28,6 +28,7 @@ export type ThreadActionMenuId =
   | "rename"
   | "regenerate-title"
   | "mark-unread"
+  | "mute"
   | "organize"
   | "hand-off"
   | "share-guest"
@@ -123,6 +124,8 @@ export interface ThreadActionMenuState {
   readonly groups?: ReadonlyArray<ThreadGroup>;
   readonly branch: string | null;
   readonly isPinned: boolean;
+  /** What silences the thread's finished turns on this device. */
+  readonly mute: "group" | "thread" | null;
   readonly isSettled: boolean;
   readonly autoSettleEnabled: boolean;
   readonly isSnoozed: boolean;
@@ -184,6 +187,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "new-thread-on-branch",
     "project-settings",
     "mark-unread",
+    "mute",
     "share-guest",
     "copy",
     "copy-path",
@@ -218,6 +222,13 @@ export function isThreadTriageAction(action: string): boolean {
     action.startsWith("snooze:")
   );
 }
+
+const muteLabel = (mute: ThreadActionMenuState["mute"], resolve: MessageResolver) =>
+  mute === "group"
+    ? resolve(msg("Unmute group"))
+    : mute === "thread"
+      ? resolve(msg("Unmute"))
+      : resolve(msg("Mute"));
 
 /** Lists the groups to join. With none to join, the entry opens the dialog for a new group. */
 export function buildGroupMenuItems(
@@ -429,6 +440,7 @@ export function buildSidebarThreadMenuItems(
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")) }]
       : []),
+    { id: "mute", label: muteLabel(state.mute, resolve) },
   ];
   const organize: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.grouped !== undefined
@@ -666,6 +678,7 @@ export function buildThreadActionMenuItems(
     ...(state.hasCompletedRun && !state.isRunning
       ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")), icon: "mail-open" }]
       : []),
+    { id: "mute", label: muteLabel(state.mute, resolve), icon: state.mute ? "bell" : "bell-off" },
     ...(state.canShareWithGuest
       ? [{ id: "share-guest" as const, label: resolve(msg("Share with guest")), icon: "user-plus" }]
       : []),

@@ -25,6 +25,7 @@ import {
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { resolveThreadOpenRoute } from "../lib/sideChatPane";
 import { isWindowsPlatform } from "../lib/utils";
+import { readMute } from "../mutedThreads";
 import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
 import { environmentSummaries } from "../state/presentation";
 import { environmentShell } from "../state/shell";
@@ -255,6 +256,15 @@ export function startThreadNotifications(
   // leaves an empty banner with no click target. Let the user open or dismiss it.
   const clearOnFocus = macDesktop ? clearBadge : clearPending;
 
+  /** A muted thread stays silent when a turn ends, and still speaks up when it needs someone. */
+  const isMuted = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) => {
+    if (readMute({ environmentId, threadId: thread.id }, thread.group)) return true;
+    const parentId = thread.lineage.sideChat === true ? thread.lineage.parentThreadId : null;
+    if (parentId === null) return false;
+    const parent = watched.get(environmentId)?.previous.get(parentId)?.thread;
+    return readMute({ environmentId, threadId: parentId }, parent?.group) !== null;
+  };
+
   const present = (
     environmentId: EnvironmentId,
     state: NotificationState,
@@ -262,6 +272,7 @@ export function startThreadNotifications(
     m: MessageResolver,
   ) => {
     const { thread, status } = state;
+    if (kind === "completion" && isMuted(environmentId, thread)) return;
     if (
       !inProjectScope(environmentId, thread) ||
       registry

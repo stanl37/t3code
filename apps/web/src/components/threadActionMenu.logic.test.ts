@@ -12,6 +12,7 @@ const baseState: ThreadActionMenuState = {
   canOperate: true,
   branch: null,
   isPinned: false,
+  mute: null,
   isSettled: false,
   autoSettleEnabled: true,
   isSnoozed: false,

@@ -25,6 +25,7 @@ import { useLayoutEffect, useState } from "react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { observeResize } from "~/lib/observeResize";
+import { toggleGroupMute, useGroupMuted } from "../../mutedThreads";
 import { useUiStateStore } from "../../uiStateStore";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { requestCustomSnooze } from "../customSnoozeDialogStore";
@@ -34,6 +35,8 @@ import type { ProjectIconColor } from "@t3tools/contracts/project";
 import { T, useGT, useMessages } from "gt-react";
 import {
   AlarmClockOffIcon,
+  BellIcon,
+  BellOffIcon,
   ClockIcon,
   ChevronDownIcon,
   CircleCheckIcon,
@@ -276,6 +279,7 @@ export function SidebarThreadGroup(props: {
   const { group, active, collapsed, members, id, section } = props.outline;
   const settled = section === "settled";
   const snoozed = section === "snoozed";
+  const muted = useGroupMuted(group);
   const m = useMessages();
   const [presets, setPresets] = useState<readonly SnoozePreset[]>([]);
   const [destinations, setDestinations] = useState<readonly ThreadGroupDestination[]>([]);
@@ -434,6 +438,13 @@ export function SidebarThreadGroup(props: {
             <ClockIcon className="size-3" />
             <SnoozeWakeLabel snoozedUntil={sharedWake} />
           </span>
+        ) : null}
+        {muted ? (
+          <BellOffIcon
+            aria-label={gt`Muted`}
+            role="img"
+            className="size-3 shrink-0 text-secondary-label"
+          />
         ) : null}
         {pullRequestCount > 0 ? (
           <span className="flex shrink-0 items-center gap-0.5 text-xs font-normal text-secondary-label tabular-nums">
@@ -599,6 +610,10 @@ export function SidebarThreadGroup(props: {
               </MenuSubPopup>
             </MenuSub>
           )}
+          <MenuItem onClick={() => toggleGroupMute(group)}>
+            {muted ? <BellIcon /> : <BellOffIcon />}
+            {muted ? <T>Unmute group</T> : <T>Mute group</T>}
+          </MenuItem>
           <MenuSeparator />
           <MenuItem disabled={!props.canEdit} onClick={() => props.onEdit("rename")}>
             <PencilIcon />
