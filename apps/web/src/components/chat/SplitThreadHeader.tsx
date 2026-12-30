@@ -41,7 +41,7 @@ export function SplitThreadHeader({
     <header
       data-chat-header
       className={cn(
-        "relative flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center bg-background px-3 [&_[aria-current=page]]:text-muted-foreground [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
+        "relative flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center bg-background px-3 [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
         isElectron && "drag-region",
         isElectron && underWindowControls && "wco:pr-(--workspace-native-controls-inset)",
         start && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,

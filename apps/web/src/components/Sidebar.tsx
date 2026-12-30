@@ -219,6 +219,7 @@ import {
   reorderPane,
   splitCandidate,
   splitWith,
+  useFocusedSplitChat,
   useSavedPanes,
 } from "../threadSplitStore";
 import { adjacentPaneMembers, paneRows } from "@t3tools/client-runtime/state/saved-panes";
@@ -1292,6 +1293,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeThreadRef === null
       ? null
       : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
+  // The highlight follows the focus in a split view. Everything else belongs to the open thread.
+  const activeRowThreadKey = useFocusedSplitChat(routeThreadRef) ?? routeRowThreadKey;
   // The open draft's first send names its thread in place; a finalized draft reached by
   // navigation resolves through its redirect instead, and still reveals.
   const routeKeyInPlace = routeDraftThread?.promotedTo != null;
@@ -2588,7 +2591,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         // A collapsed group lists no panes, and its open row stands alone.
         const paneRow = outline?.collapsed ? undefined : paneRowByKey.get(key);
         const heading = paneRow && paneItem(paneRow.pane.id, section, outline?.group.id);
-        const paneHides = paneRow?.pane.collapsed === true && key !== routeRowThreadKey;
+        const openRow = key === routeRowThreadKey || key === activeRowThreadKey;
+        const paneHides = paneRow?.pane.collapsed === true && !openRow;
         if (!outline)
           return [
             ...(heading && paneRow.first ? [heading] : []),
@@ -2626,9 +2630,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             group,
             ...(heading ? { pane: heading.key } : {}),
             // A collapsed group keeps the open thread's row, so the user can see where they are.
-            ...(paneHides || (outline.collapsed && key !== routeRowThreadKey)
-              ? { hidden: true }
-              : {}),
+            ...(paneHides || (outline.collapsed && !openRow) ? { hidden: true } : {}),
           },
         ];
       });
@@ -4132,7 +4134,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   resultKeys={searchResultKeys}
                   highlight={searchHighlight}
                   lostHighlightKey={lostSearchHighlightKey}
-                  routeThreadKey={routeRowThreadKey}
+                  routeThreadKey={activeRowThreadKey}
                   settledThreadKeys={settledThreadKeys}
                   projectByKey={projectByKey}
                   projectIconFallbacksByKey={projectIconFallbacksByKey}
@@ -4358,7 +4360,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               : null
                           }
                           wokeAt={threadWokeAt(thread, { now: snoozeNow })}
-                          isActive={routeRowThreadKey === threadKey}
+                          isActive={activeRowThreadKey === threadKey}
                           revealRef={routeRowThreadKey === threadKey ? revealActiveRow : undefined}
                           isRouteThread={routeThreadKey === threadKey}
                           readOpensPullRequestsInRightPanel={readOpensPullRequestsInRightPanel}

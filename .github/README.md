@@ -16,6 +16,7 @@ The `custom` branch is T3 Code release **0.1.18** plus the changes below. The `m
 - **Delete pane:** shown in red. It deletes only the pane and keeps its chats.
 - **Title bars:** each open chat has its own bar showing group / pane / project / chat.
 - **Widths:** drag the border between two side-by-side chats to resize them, or double-click it to make them all equal. A saved pane remembers its widths.
+- **Focus:** the sidebar highlight and the title bars follow the chat you click or type in.
 - **Thread details:** Cmd+Shift+B opens them for the chat you are in, whichever side it is on.
 - **Narrow chats:** the message box keeps its buttons apart and drops the effort label to make room for the model's name.
 

@@ -73,6 +73,29 @@ export function useThreadSplit(main: ScopedThreadRef | null) {
   return main ? openSplit(split, panes, main) : split;
 }
 
+/** The chat last focused in the split of `main`. Opening another main chat starts over from it. */
+const focusedSplitAtom = Atom.make<{ readonly main: string; readonly chat: string } | null>(
+  null,
+).pipe(Atom.keepAlive);
+
+/** The visible split chat with the focus, or null while that is `main`. */
+export function useFocusedSplitChat(main: ScopedThreadRef | null) {
+  const split = useThreadSplit(main);
+  const focused = useAtomValue(focusedSplitAtom);
+  if (!main || focused?.main !== scopedThreadKey(main)) return null;
+  const { visible } = splitLayout(split, main);
+  return visible.some((ref) => scopedThreadKey(ref) === focused.chat) ? focused.chat : null;
+}
+
+export function focusSplitChat(main: ScopedThreadRef, target: Element) {
+  const chat = target.closest<HTMLElement>("[data-split-chat]")?.dataset.splitChat;
+  const key = scopedThreadKey(main);
+  const current = appAtomRegistry.get(focusedSplitAtom);
+  // Popups a chat opened sit outside it, and keep the focus where it was.
+  if (!chat || (current?.main === key && current.chat === chat)) return;
+  appAtomRegistry.set(focusedSplitAtom, { main: key, chat });
+}
+
 function readSplit(main: ScopedThreadRef) {
   return openSplit(appAtomRegistry.get(threadSplitAtom), appAtomRegistry.get(savedPanesAtom), main);
 }
