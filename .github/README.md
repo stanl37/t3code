@@ -15,10 +15,10 @@ The `custom` branch is T3 Code release **0.1.18** plus the changes below. The `m
 - **Empty panes:** a pane disappears when its last chat leaves. One made with **New pane in group** stays until you use or delete it.
 - **Delete pane:** shown in red. It deletes only the pane and keeps its chats.
 - **Title bars:** each open chat has its own bar showing group / pane / project / chat.
-- **Widths:** drag the border between two side-by-side chats to resize them, or double-click it to make them all equal. A saved pane remembers its widths.
+- **Widths:** drag the border between two side-by-side chats to resize them, or double-click it to make them all equal. **Make chats equal** in the split view menu and in Cmd+K does the same. A saved pane remembers its widths.
 - **Focus:** the sidebar highlight and the title bars follow the chat you click or type in.
 - **Thread details:** Cmd+Shift+B opens them for the chat you are in, whichever side it is on.
-- **Narrow chats:** the message box keeps its buttons apart and drops the effort label to make room for the model's name.
+- **Narrow chats:** the message box keeps its buttons apart and drops the effort label to make room for the model's name. Side margins shrink too, from 48 to 12 pixels.
 
 Panes are saved on the computer where you make them. They don't appear in the phone app.
 

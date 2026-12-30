@@ -519,8 +519,8 @@ export function resolveTimelineMinimapHitStrip(measuredSideGutter: number) {
     ? Math.max(0, Math.floor(measuredSideGutter))
     : 0;
   if (sideGutter < TIMELINE_MINIMAP_HIT_STRIP_LEFT + TIMELINE_MINIMAP_NAVIGATION_REACH) {
-    // Keep a hover target in the gutter, to the left of the sidebar restore handle.
-    return { left: 0, width: Math.min(8, sideGutter) };
+    // Keep a hover target in the gutter, reaching past a split chat's resize handle.
+    return { left: 0, width: Math.min(14, sideGutter) };
   }
   return {
     left: TIMELINE_MINIMAP_HIT_STRIP_LEFT,

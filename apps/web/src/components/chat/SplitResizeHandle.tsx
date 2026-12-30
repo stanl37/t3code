@@ -51,7 +51,7 @@ export function SplitResizeHandle({ main }: { main: ScopedThreadRef }) {
   const handlers = useResizeDrag<HTMLElement>((event) => startResize(event.currentTarget, main));
   return (
     <div className="contents" onDoubleClick={() => setSplitWidths(main, undefined)}>
-      <RightPanelResizeHandle handlers={handlers} className="[-webkit-app-region:no-drag]" />
+      <RightPanelResizeHandle handlers={handlers} className="w-1.5 [-webkit-app-region:no-drag]" />
     </div>
   );
 }

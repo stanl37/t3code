@@ -19,6 +19,7 @@ import {
   splitLayout,
   splitThreadsAtom,
   type SplitWidths,
+  type ThreadSplit,
   splitWidthsAtom,
 } from "@t3tools/client-runtime/state/thread-split";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -214,6 +215,14 @@ export function setStacked(main: ScopedThreadRef, stacked: boolean) {
   if (pane) updatePane(pane.id, { stacked });
   else appAtomRegistry.set(preferStackedAtom, stacked);
 }
+
+/** Whether chats sit side by side at widths someone dragged. */
+export function hasSplitWidths(split: ThreadSplit, main: ScopedThreadRef) {
+  const { visible, stacked } = splitLayout(split, main);
+  return split.widths !== undefined && visible.length > 0 && !stacked;
+}
+
+export const canEvenSplit = (main: ScopedThreadRef) => hasSplitWidths(readSplit(main), main);
 
 /** Without `widths`, the chats are equally wide. */
 export function setSplitWidths(main: ScopedThreadRef, widths: SplitWidths | undefined) {

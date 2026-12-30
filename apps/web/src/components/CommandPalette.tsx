@@ -68,6 +68,7 @@ import {
   ChartNoAxesColumnIcon,
   GiftIcon,
   CheckIcon,
+  Columns2Icon,
   ChevronRightIcon,
   CornerLeftUpIcon,
   FileSearchIcon,
@@ -117,6 +118,7 @@ import { useActiveCopyReferenceTarget } from "../hooks/useActiveCopyReferenceTar
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { copyActiveReference, resolveActiveReferenceCopyTarget } from "../lib/copyThreadReference";
 import { draftSendGroup } from "../lib/draftThreadGroup";
+import { canEvenSplit, setSplitWidths } from "../threadSplitStore";
 import { moveDraftToProject } from "../lib/moveDraftToProject";
 import {
   queueWorkspaceFocusFromPalette,
@@ -1684,6 +1686,18 @@ function OpenCommandPaletteDialog(props: {
       description: gt`An agent investigates a T3 Code problem and helps file an issue`,
       icon: <BugIcon className={ITEM_ICON_CLASS} />,
       run: () => startTriage(triageEnvironmentId),
+    });
+  }
+
+  const splitMain = activeThread && scopeThreadRef(activeThread.environmentId, activeThread.id);
+  if (splitMain && canEvenSplit(splitMain)) {
+    actionItems.push({
+      kind: "action",
+      value: "action:even-split",
+      searchTerms: ["make chats equal", "equal width", "even panes", "reset split", "center panes"],
+      title: gt`Make chats equal`,
+      icon: <Columns2Icon className={ITEM_ICON_CLASS} />,
+      run: async () => setSplitWidths(splitMain, undefined),
     });
   }
 

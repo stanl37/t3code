@@ -22,8 +22,10 @@ import { useThreadPopoutStore } from "../../threadPopoutStore";
 import {
   closeSplit,
   exitSplit,
+  hasSplitWidths,
   removePane,
   savePane,
+  setSplitWidths,
   setStacked,
   splitWith,
   updatePane,
@@ -101,6 +103,20 @@ export function SplitThreadButton({ main }: { main: ScopedThreadRef }) {
               close();
             }}
           />
+        ) : null}
+        {hasSplitWidths(split, main) ? (
+          <div className="flex justify-end p-1">
+            <Button
+              variant="ghost-muted"
+              size="xs"
+              onClick={() => {
+                setSplitWidths(main, undefined);
+                close();
+              }}
+            >
+              <T>Make chats equal</T>
+            </Button>
+          </div>
         ) : null}
         {pane || peers.length > 0 ? (
           <SavedPaneForm
